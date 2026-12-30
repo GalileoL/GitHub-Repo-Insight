@@ -32,7 +32,7 @@ export async function checkRepoAccess(repo: string, token: string): Promise<Repo
   }
 
   const get = (path: string) =>
-    fetch(`${GITHUB_API}/repos/${path}`, {
+    fetch(`${GITHUB_API}/${path}`, {
       headers: {
         Accept: 'application/vnd.github+json',
         Authorization: `Bearer ${token}`,
@@ -41,7 +41,7 @@ export async function checkRepoAccess(repo: string, token: string): Promise<Repo
     });
 
   try {
-    const res = await get(repo);
+    const res = await get(`repos/${repo}`);
 
     if (res.status === 401) {
       return { allowed: false, status: 401, error: 'GitHub session expired. Please sign in again.' };
@@ -57,9 +57,10 @@ export async function checkRepoAccess(repo: string, token: string): Promise<Repo
     }
 
     if (body.private) {
-      const commits = await get(`${body.full_name}/commits?per_page=1`);
-      const rateLimited =
-        commits.headers.has('retry-after') || commits.headers.get('x-ratelimit-remaining') === '0';
+      // Addressed by ID, so a rename between the two requests cannot swap in another repo.
+      const commits = await get(`repositories/${body.id}/commits?per_page=1`);
+      // Rate limits also answer 403, sometimes with nothing but the message to tell them apart.
+      const rateLimited = commits.status === 403 && /rate limit/i.test(await commits.text());
       if ((commits.status === 403 && !rateLimited) || commits.status === 404) {
         return { allowed: false, status: 404, error: 'Repository not found or you do not have access to its contents.' };
       }

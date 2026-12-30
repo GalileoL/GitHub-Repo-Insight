@@ -27,8 +27,8 @@ describe('checkRepoAccess', () => {
   it.each([
     ['readable', new Response('[]'), { allowed: true, indexKey: 'private:42' }],
     ['empty', new Response('{}', { status: 409 }), { allowed: true, indexKey: 'private:42' }],
-    ['metadata only', new Response('{}', { status: 403 }), { allowed: false, status: 404 }],
-    ['rate limited', new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '0' } }), { allowed: false, status: 503 }],
+    ['metadata only', new Response('{"message":"Resource not accessible by personal access token"}', { status: 403 }), { allowed: false, status: 404 }],
+    ['rate limited', new Response('{"message":"You have exceeded a secondary rate limit."}', { status: 403 }), { allowed: false, status: 503 }],
     ['failing', new Response('{}', { status: 500 }), { allowed: false, status: 503 }],
   ])('requires contents access to private repos (%s)', async (_name, commits, expected) => {
     const fetchMock = vi
@@ -37,7 +37,7 @@ describe('checkRepoAccess', () => {
       .mockResolvedValueOnce(commits);
     vi.stubGlobal('fetch', fetchMock);
     expect(await checkRepoAccess('org/secret', 'tok')).toMatchObject(expected);
-    expect(fetchMock.mock.calls[1][0]).toBe('https://api.github.com/repos/org/secret/commits?per_page=1');
+    expect(fetchMock.mock.calls[1][0]).toBe('https://api.github.com/repositories/42/commits?per_page=1');
   });
 
   it.each([[401, 401], [404, 404], [403, 503], [429, 503], [500, 503]])(
