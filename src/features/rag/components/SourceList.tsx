@@ -1,5 +1,17 @@
 import { useState, useRef, useMemo } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import {
+  ArrowUpRight,
+  BookOpen,
+  ChevronRight,
+  CircleDot,
+  File,
+  FileCode,
+  GitCommitHorizontal,
+  GitPullRequest,
+  Tag,
+  type LucideIcon,
+} from 'lucide-react';
 import type { Source } from '../types';
 import {
   compileAllowedOriginPatterns,
@@ -7,20 +19,13 @@ import {
   isAllowedHttpUrlWithCompiledPatterns,
 } from '../../../utils/url-safety';
 
-const TYPE_ICON: Record<string, string> = {
-  readme: '📄',
-  issue: '🐛',
-  pr: '🔀',
-  release: '📦',
-  commit: '💬',
-};
-
-const TYPE_LABEL: Record<string, string> = {
-  readme: 'README',
-  issue: 'Issue',
-  pr: 'Pull Request',
-  release: 'Release',
-  commit: 'Commits',
+const TYPES: Record<string, { label: string; icon: LucideIcon }> = {
+  readme: { label: 'README', icon: BookOpen },
+  issue: { label: 'Issue', icon: CircleDot },
+  pr: { label: 'Pull request', icon: GitPullRequest },
+  release: { label: 'Release', icon: Tag },
+  commit: { label: 'Commits', icon: GitCommitHorizontal },
+  code_summary: { label: 'Code summary', icon: FileCode },
 };
 
 interface SourceListProps {
@@ -58,42 +63,40 @@ export default function SourceList({ sources }: SourceListProps) {
   if (displaySources.length === 0) return null;
 
   return (
-    <div className="space-y-2">
+    <div className="panel">
       <button
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-2 text-sm font-medium text-text-muted uppercase tracking-wider hover:text-text-secondary transition-colors group"
+        aria-expanded={open}
+        className="flex h-12 w-full items-center gap-2 rounded-xl px-5 text-base font-medium text-text-primary"
       >
-        <svg
-          className={`h-4 w-4 transition-transform duration-200 ${open ? 'rotate-90' : ''}`}
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={2}
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-        </svg>
-        Sources ({safeSources.length})
+        Sources
+        <span className="text-[13px] font-normal text-text-muted tabular-nums">{safeSources.length}</span>
+        <ChevronRight
+          className={`ml-auto size-4 text-text-muted transition-transform ${open ? 'rotate-90' : ''}`}
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
       </button>
 
       {open && (
-        <div className="space-y-2">
+        <>
           {shouldTruncate && (
-            <div className="text-xs text-text-muted">
-              Showing first {maxSourcesToShow} of {safeSources.length} sources.
-            </div>
+            <p className="px-5 pb-3 text-[13px] text-text-muted">
+              Showing the first {maxSourcesToShow} of {safeSources.length.toLocaleString('en-US')}
+            </p>
           )}
 
-          <div
-            ref={parentRef}
-            className="max-h-64 overflow-y-auto rounded-lg border border-border-default bg-bg-surface"
-          >
+          <div ref={parentRef} className="max-h-96 overflow-y-auto rounded-b-xl">
             <div style={{ height: rowVirtualizer.getTotalSize(), position: 'relative' }}>
               {rowVirtualizer.getVirtualItems().map((virtualRow) => {
                 const source = displaySources[virtualRow.index];
                 const isSafeUrl = isAllowedHttpUrlWithCompiledPatterns(source.url, compiledAllowedOriginPatterns);
+                const rowClass = 'flex items-start gap-3 border-t border-border-default px-5 py-3';
                 return (
                   <div
                     key={virtualRow.key}
+                    ref={rowVirtualizer.measureElement}
+                    data-index={virtualRow.index}
                     style={{
                       position: 'absolute',
                       top: 0,
@@ -107,59 +110,18 @@ export default function SourceList({ sources }: SourceListProps) {
                         href={source.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex items-start gap-2.5 rounded-lg border border-border-default bg-bg-surface p-3 transition-colors hover:border-accent-teal group"
+                        className={`group ${rowClass} -outline-offset-2 transition-colors hover:bg-bg-elevated`}
                       >
-                        <span className="text-base leading-none mt-0.5">
-                          {TYPE_ICON[source.type] ?? '📎'}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-sm font-medium text-text-primary group-hover:text-accent-teal transition-colors truncate">
-                            {source.title}
-                          </div>
-                          <div className="text-xs text-text-muted mt-0.5">
-                            {TYPE_LABEL[source.type] ?? source.type}
-                            {source.issueNumber ? ` #${source.issueNumber}` : ''}
-                            {source.prNumber ? ` #${source.prNumber}` : ''}
-                            {source.releaseName ? ` — ${source.releaseName}` : ''}
-                          </div>
-                          {source.snippet && (
-                            <p className="text-xs text-text-muted mt-1 line-clamp-2">{source.snippet}</p>
-                          )}
-                        </div>
-                        <svg
-                          className="h-4 w-4 text-text-muted shrink-0 mt-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          strokeWidth={2}
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
-                          />
-                        </svg>
+                        <SourceDetails source={source} number={virtualRow.index + 1} />
+                        <ArrowUpRight
+                          className="mt-0.5 size-4 shrink-0 text-text-muted"
+                          strokeWidth={1.5}
+                          aria-hidden="true"
+                        />
                       </a>
                     ) : (
-                      <div className="flex items-start gap-2.5 rounded-lg border border-border-default bg-bg-surface p-3 opacity-80">
-                        <span className="text-base leading-none mt-0.5">
-                          {TYPE_ICON[source.type] ?? '📎'}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-sm font-medium text-text-primary truncate">
-                            {source.title}
-                          </div>
-                          <div className="text-xs text-text-muted mt-0.5">
-                            {TYPE_LABEL[source.type] ?? source.type}
-                            {source.issueNumber ? ` #${source.issueNumber}` : ''}
-                            {source.prNumber ? ` #${source.prNumber}` : ''}
-                            {source.releaseName ? ` — ${source.releaseName}` : ''}
-                          </div>
-                          {source.snippet && (
-                            <p className="text-xs text-text-muted mt-1 line-clamp-2">{source.snippet}</p>
-                          )}
-                          <p className="text-xs text-text-muted mt-1">Blocked unsafe source URL</p>
-                        </div>
+                      <div className={rowClass}>
+                        <SourceDetails source={source} number={virtualRow.index + 1} blocked />
                       </div>
                     )}
                   </div>
@@ -167,8 +129,34 @@ export default function SourceList({ sources }: SourceListProps) {
               })}
             </div>
           </div>
-        </div>
+        </>
       )}
     </div>
+  );
+}
+
+/** The number matches the [Source N] marks in the answer. */
+function SourceDetails({ source, number, blocked }: { source: Source; number: number; blocked?: boolean }) {
+  const type = TYPES[source.type];
+  const Icon = type?.icon ?? File;
+
+  return (
+    <>
+      <span className="w-5 shrink-0 text-right font-mono text-xs leading-5 text-text-muted tabular-nums">{number}</span>
+      <Icon className="mt-0.5 size-4 shrink-0 text-text-muted" strokeWidth={1.5} aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm leading-5 text-text-primary group-hover:underline">{source.title}</div>
+        <div className="mt-0.5 text-xs leading-4 text-text-muted">
+          {type?.label ?? source.type}
+          {source.issueNumber ? ` #${source.issueNumber}` : ''}
+          {source.prNumber ? ` #${source.prNumber}` : ''}
+          {source.releaseName ? ` ${source.releaseName}` : ''}
+        </div>
+        {source.snippet && (
+          <p className="mt-1 line-clamp-2 text-[13px] leading-5 break-words text-text-secondary">{source.snippet}</p>
+        )}
+        {blocked && <p className="mt-1 text-xs leading-4 text-warning">Link removed because its address is not allowed</p>}
+      </div>
+    </>
   );
 }

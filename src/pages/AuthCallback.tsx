@@ -51,25 +51,19 @@ export default function AuthCallback() {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh]">
-        <div className="h-12 w-12 rounded-full bg-accent-red/10 flex items-center justify-center mb-4">
-          <svg className="h-6 w-6 text-accent-red" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </div>
-        <h2 className="text-lg font-semibold text-text-primary mb-2">Authentication Failed</h2>
-        <p className="text-text-secondary mb-4">{error}</p>
-        <button onClick={() => navigate('/')} className="rounded-lg bg-accent-blue px-4 py-2 text-sm text-white hover:bg-accent-blue/90 transition-colors">
-          Go Home
+      <div className="mx-auto max-w-3xl px-4 pt-16 sm:px-6">
+        <h1 className="text-[28px] leading-9 font-medium text-text-primary">Sign-in did not finish</h1>
+        <p className="mt-2 text-[15px] leading-6 text-text-secondary">{error}</p>
+        <button onClick={() => navigate('/')} className="btn btn-secondary mt-6">
+          Go to the home page
         </button>
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh]">
-      <div className="h-10 w-10 rounded-full border-2 border-border-default border-t-accent-blue animate-spin mb-4" />
-      <p className="text-text-secondary">Authenticating with GitHub...</p>
-    </div>
+    <p className="mx-auto max-w-3xl px-4 pt-16 text-sm text-text-muted sm:px-6" role="status">
+      Signing in with GitHub
+    </p>
   );
 }

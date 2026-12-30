@@ -13,7 +13,7 @@ interface ChartContainerProps {
   children: React.ReactNode;
 }
 
-export function ChartContainer({ loading, error, isEmpty, emptyMessage, height = 'h-80', skeletonVariant = 'chart', children }: ChartContainerProps) {
+export function ChartContainer({ loading, error, isEmpty, emptyMessage, height = 'h-80', skeletonVariant = 'block', children }: ChartContainerProps) {
   if (loading) return <LoadingSkeleton className={height} variant={skeletonVariant} />;
   if (error) return <ErrorState message={error.message} />;
   if (isEmpty) return <EmptyState message={emptyMessage || 'No data available'} />;

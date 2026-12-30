@@ -7,12 +7,12 @@ interface SectionCardProps {
 
 export function SectionCard({ title, description, children, className = '' }: SectionCardProps) {
   return (
-    <div className={`rounded-xl border border-border-default bg-bg-surface overflow-hidden ${className}`}>
-      <div className="border-b border-border-default px-6 py-4">
-        <h2 className="text-lg font-semibold text-text-primary">{title}</h2>
-        {description && <p className="mt-1 text-sm text-text-secondary">{description}</p>}
+    <section className={`panel p-5 ${className}`}>
+      <div className="mb-5 pr-10">
+        <h2 className="text-base font-medium text-text-primary">{title}</h2>
+        {description && <p className="mt-1 text-[13px] leading-5 text-text-muted">{description}</p>}
       </div>
-      <div className="p-6">{children}</div>
-    </div>
+      {children}
+    </section>
   );
 }

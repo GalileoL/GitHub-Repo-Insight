@@ -13,23 +13,24 @@ import {
   SortableContext,
   sortableKeyboardCoordinates,
   useSortable,
-  verticalListSortingStrategy,
+  rectSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { GripVertical } from 'lucide-react';
 import { useRepo, useLanguages, useContributors, useCommitActivity, useReleases, useIssues } from '../hooks';
 import { GitHubApiError } from '../api/github';
 import { RepoOverview } from '../components/repo/RepoOverview';
 import { SectionCard, LoadingSkeleton, ErrorState } from '../components/common';
 import type { LoadingSkeletonVariant } from '../components/common/LoadingSkeleton';
 
-const LanguagePieChart = lazy(() => import('../components/charts/LanguagePieChart'));
-const ContributorBarChart = lazy(() => import('../components/charts/ContributorBarChart'));
+const LanguageBreakdown = lazy(() => import('../components/charts/LanguageBreakdown'));
+const ContributorList = lazy(() => import('../components/charts/ContributorList'));
 const CommitTrendChart = lazy(() => import('../components/charts/CommitTrendChart'));
 const IssuePrTrendChart = lazy(() => import('../components/charts/IssuePrTrendChart'));
 const ReleaseTimeline = lazy(() => import('../components/charts/ReleaseTimeline'));
 const CommitHeatmap = lazy(() => import('../components/charts/CommitHeatmap'));
 
-function ChartSkeleton({ variant = 'chart', className = 'h-80' }: { variant?: LoadingSkeletonVariant; className?: string }) {
+function ChartSkeleton({ variant, className = 'h-80' }: { variant: LoadingSkeletonVariant; className?: string }) {
   return <LoadingSkeleton className={className} variant={variant} />;
 }
 
@@ -52,28 +53,39 @@ function getStoredOrder(): string[] {
   return DEFAULT_ORDER;
 }
 
+/**
+ * Starting widths. Cards wrap into rows and stretch to fill them, so any saved order leaves no holes,
+ * and on a narrow screen every card is as wide as the page.
+ */
+const CARD_SIZES: Record<string, string> = {
+  languages: 'basis-80 grow',
+  contributors: 'basis-[640px] grow-2',
+  commits: 'basis-full',
+  issues: 'basis-[640px] grow-2',
+  releases: 'basis-80 grow',
+  heatmap: 'basis-full',
+};
+
 /** A wrapper that makes its children sortable via drag handle */
 function SortableCard({ id, children }: { id: string; children: React.ReactNode }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
   const style = {
-    transform: CSS.Transform.toString(transform),
+    transform: CSS.Translate.toString(transform),
     transition,
     zIndex: isDragging ? 10 : undefined,
     opacity: isDragging ? 0.8 : undefined,
   };
 
   return (
-    <div ref={setNodeRef} style={style} className="relative group/drag">
+    <div ref={setNodeRef} style={style} className={`group/drag relative min-w-0 ${CARD_SIZES[id]}`}>
       {/* Drag handle */}
       <button
         {...attributes}
         {...listeners}
-        className="absolute top-3 right-3 z-10 p-1.5 rounded-md text-text-muted opacity-0 group-hover/drag:opacity-100 hover:bg-bg-elevated hover:text-text-secondary transition-all cursor-grab active:cursor-grabbing"
-        aria-label="Drag to reorder"
+        className="absolute top-4 right-3 flex size-8 cursor-grab touch-none items-center justify-center rounded-lg text-text-muted opacity-0 transition-[opacity,background-color,color] group-hover/drag:opacity-100 hover:bg-bg-elevated hover:text-text-primary focus-visible:opacity-100 active:cursor-grabbing pointer-coarse:opacity-100"
+        aria-label={`Move ${id} card`}
       >
-        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
-        </svg>
+        <GripVertical className="size-4" strokeWidth={1.5} aria-hidden="true" />
       </button>
       {children}
     </div>
@@ -124,9 +136,9 @@ export default function DashboardPage() {
 
   const cardMap = useMemo(() => ({
     languages: (
-      <SectionCard title="Language Distribution" description="Breakdown by bytes of code">
-        <Suspense fallback={<ChartSkeleton variant="pie" />}>
-          <LanguagePieChart
+      <SectionCard className="h-full" title="Languages" description="Share of code by bytes">
+        <Suspense fallback={<ChartSkeleton variant="bar-list" className="h-auto" />}>
+          <LanguageBreakdown
             data={languagesQuery.data}
             loading={languagesQuery.isLoading}
             error={languagesQuery.error}
@@ -135,9 +147,9 @@ export default function DashboardPage() {
       </SectionCard>
     ),
     contributors: (
-      <SectionCard title="Top Contributors" description="By number of commits">
-        <Suspense fallback={<ChartSkeleton variant="bar-chart" />}>
-          <ContributorBarChart
+      <SectionCard className="h-full" title="Top contributors" description="By commits, all time">
+        <Suspense fallback={<ChartSkeleton variant="bar-list" className="h-auto" />}>
+          <ContributorList
             data={contributorsQuery.data}
             loading={contributorsQuery.isLoading}
             error={contributorsQuery.error}
@@ -146,7 +158,7 @@ export default function DashboardPage() {
       </SectionCard>
     ),
     commits: (
-      <SectionCard title="Commit Activity" description="Weekly commit trend over the past year">
+      <SectionCard className="h-full" title="Commit activity" description="Commits per week over the past year">
         <Suspense fallback={<ChartSkeleton variant="line-chart" />}>
           <CommitTrendChart
             data={commitActivityQuery.data?.trend}
@@ -157,7 +169,7 @@ export default function DashboardPage() {
       </SectionCard>
     ),
     issues: (
-      <SectionCard title="Issues & Pull Requests" description="Monthly creation trend">
+      <SectionCard className="h-full" title="Issues and pull requests" description="Opened per month over the past year">
         <Suspense fallback={<ChartSkeleton variant="line-chart" />}>
           <IssuePrTrendChart
             data={issuesQuery.data}
@@ -168,8 +180,8 @@ export default function DashboardPage() {
       </SectionCard>
     ),
     releases: (
-      <SectionCard title="Releases" description="Recent release history">
-        <Suspense fallback={<ChartSkeleton variant="list" />}>
+      <SectionCard className="h-full" title="Releases" description="Newest first">
+        <Suspense fallback={<ChartSkeleton variant="list" className="h-auto" />}>
           <ReleaseTimeline
             data={releasesQuery.data?.pages.flat()}
             loading={releasesQuery.isLoading}
@@ -182,7 +194,7 @@ export default function DashboardPage() {
       </SectionCard>
     ),
     heatmap: (
-      <SectionCard title="Commit Heatmap" description="Daily commit activity">
+      <SectionCard className="h-full" title="Commit heatmap" description="Commits per day over the past year">
         <Suspense fallback={<ChartSkeleton variant="heatmap" className="h-auto" />}>
           <CommitHeatmap
             data={commitActivityQuery.data?.heatmap}
@@ -196,11 +208,11 @@ export default function DashboardPage() {
 
   if (repoQuery.isLoading) {
     return (
-      <div className="mx-auto max-w-7xl px-4 py-8 space-y-6">
-        <LoadingSkeleton className="h-48" />
-        <div className="grid grid-cols-2 gap-4">
-          <LoadingSkeleton className="h-80" />
-          <LoadingSkeleton className="h-80" />
+      <div className="mx-auto max-w-7xl space-y-4 px-4 pt-10 pb-16 sm:px-6 lg:px-8">
+        <LoadingSkeleton className="h-52" />
+        <div className="flex flex-wrap gap-4">
+          <LoadingSkeleton className="h-96 basis-80 grow" />
+          <LoadingSkeleton className="h-96 basis-[640px] grow-2" />
         </div>
       </div>
     );
@@ -222,24 +234,21 @@ export default function DashboardPage() {
   if (!repoQuery.data) return null;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <div className="mx-auto max-w-7xl px-4 pt-10 pb-16 sm:px-6 lg:px-8">
       <RepoOverview repo={repoQuery.data} />
 
       {/* Reset order button */}
       {isCustomOrder && (
-        <div className="flex justify-end">
-          <button
-            onClick={handleReset}
-            className="text-xs text-text-muted hover:text-accent-teal transition-colors"
-          >
+        <div className="mt-4 flex justify-end">
+          <button onClick={handleReset} className="btn-quiet">
             Reset card order
           </button>
         </div>
       )}
 
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-        <SortableContext items={cardOrder} strategy={verticalListSortingStrategy}>
-          <div className="space-y-6">
+        <SortableContext items={cardOrder} strategy={rectSortingStrategy}>
+          <div className={`flex flex-wrap gap-4 ${isCustomOrder ? 'mt-2' : 'mt-4'}`}>
             {cardOrder.map((id) => (
               <SortableCard key={id} id={id}>
                 {cardMap[id as keyof typeof cardMap]}

@@ -1,90 +1,208 @@
 @import "tailwindcss";
+@import "@fontsource-variable/geist/index.css";
+@import "@fontsource-variable/geist-mono/index.css";
 
 @theme {
+  --font-sans: 'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Noto Sans', sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
   --color-bg-primary: var(--theme-bg-primary);
   --color-bg-surface: var(--theme-bg-surface);
   --color-bg-elevated: var(--theme-bg-elevated);
   --color-border-default: var(--theme-border-default);
-  --color-border-muted: var(--theme-border-muted);
-  --color-accent-blue: var(--theme-accent-blue);
-  --color-accent-green: var(--theme-accent-green);
-  --color-accent-teal: var(--theme-accent-teal);
-  --color-accent-orange: var(--theme-accent-orange);
-  --color-accent-red: var(--theme-accent-red);
-  --color-accent-yellow: var(--theme-accent-yellow);
+  --color-border-strong: var(--theme-border-strong);
+  --color-accent: var(--theme-accent);
+  --color-warning: var(--theme-warning);
+  --color-danger: var(--theme-danger);
+  --color-action: var(--theme-action);
+  --color-action-hover: var(--theme-action-hover);
+  --color-on-action: var(--theme-on-action);
   --color-text-primary: var(--theme-text-primary);
   --color-text-secondary: var(--theme-text-secondary);
   --color-text-muted: var(--theme-text-muted);
+
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* The accent is the contribution green, so the interface and the heatmap read as one thing. */
 .dark {
-  --theme-bg-primary: #0d1117;
-  --theme-bg-surface: #161b22;
-  --theme-bg-elevated: #1c2128;
-  --theme-border-default: #30363d;
-  --theme-border-muted: #21262d;
-  --theme-accent-blue: #58a6ff;
-  --theme-accent-green: #3fb950;
-  --theme-accent-teal: #39d2c0;
-  --theme-accent-orange: #f0883e;
-  --theme-accent-red: #f85149;
-  --theme-accent-yellow: #d29922;
-  --theme-text-primary: #f0f6fc;
-  --theme-text-secondary: #8b949e;
-  --theme-text-muted: #6e7681;
+  color-scheme: dark;
+  --theme-bg-primary: #141415;
+  --theme-bg-surface: #19191b;
+  --theme-bg-elevated: #232325;
+  --theme-border-default: rgb(237 237 237 / 8%);
+  --theme-border-strong: rgb(237 237 237 / 16%);
+  --theme-accent: #3fb950;
+  --theme-warning: #d9a441;
+  --theme-danger: #f0686b;
+  --theme-action: #ededed;
+  --theme-action-hover: #ffffff;
+  --theme-on-action: #171717;
+  --theme-text-primary: #ededed;
+  --theme-text-secondary: #a1a1a6;
+  --theme-text-muted: #8b8b91;
 
-  --chart-tooltip-bg: #1c2128;
-  --chart-tooltip-border: #30363d;
-  --chart-tooltip-text: #f0f6fc;
-  --chart-axis-line: #30363d;
-  --chart-axis-label: #8b949e;
-  --chart-split-line: #21262d;
-  --chart-pie-border: #161b22;
+  --chart-tooltip-bg: #232325;
+  --chart-tooltip-border: #3a3a3d;
+  --chart-tooltip-text: #ededed;
+  --chart-axis-line: #343437;
+  --chart-axis-label: #8b8b91;
+  --chart-split-line: #252528;
+  /* ECharts only parses the comma form of rgba(). */
+  --chart-accent: #3fb950;
+  --chart-accent-fade: rgba(63, 185, 80, 0.12);
+  --chart-neutral: #8b8b91;
 
-  --heatmap-empty: #2d333b;
+  --heatmap-empty: #232325;
   --heatmap-l1: #0e4429;
   --heatmap-l2: #006d32;
   --heatmap-l3: #26a641;
   --heatmap-l4: #39d353;
-  --heatmap-stroke: #444c56;
+
+  --code-keyword: #e39a86;
+  --code-string: #8fc79a;
+  --code-function: #d6b97a;
+  --code-number: #8ab4d8;
 }
 
 .light {
-  --theme-bg-primary: #ffffff;
-  --theme-bg-surface: #f6f8fa;
-  --theme-bg-elevated: #ffffff;
-  --theme-border-default: #d0d7de;
-  --theme-border-muted: #d8dee4;
-  --theme-accent-blue: #0969da;
-  --theme-accent-green: #1a7f37;
-  --theme-accent-teal: #0d9488;
-  --theme-accent-orange: #bc4c00;
-  --theme-accent-red: #cf222e;
-  --theme-accent-yellow: #9a6700;
-  --theme-text-primary: #1f2328;
-  --theme-text-secondary: #656d76;
-  --theme-text-muted: #6e7781;
+  color-scheme: light;
+  --theme-bg-primary: #fafafa;
+  --theme-bg-surface: #ffffff;
+  --theme-bg-elevated: #f1f1f2;
+  --theme-border-default: rgb(23 23 23 / 10%);
+  --theme-border-strong: rgb(23 23 23 / 20%);
+  --theme-accent: #1a7f37;
+  --theme-warning: #8a5a00;
+  --theme-danger: #c62828;
+  --theme-action: #171717;
+  --theme-action-hover: #333333;
+  --theme-on-action: #ffffff;
+  --theme-text-primary: #171717;
+  --theme-text-secondary: #525252;
+  --theme-text-muted: #6b6b6b;
 
   --chart-tooltip-bg: #ffffff;
-  --chart-tooltip-border: #d0d7de;
-  --chart-tooltip-text: #1f2328;
-  --chart-axis-line: #d0d7de;
-  --chart-axis-label: #656d76;
-  --chart-split-line: #d8dee4;
-  --chart-pie-border: #ffffff;
+  --chart-tooltip-border: #dcdcdc;
+  --chart-tooltip-text: #171717;
+  --chart-axis-line: #d4d4d4;
+  --chart-axis-label: #6b6b6b;
+  --chart-split-line: #ececec;
+  --chart-accent: #1a7f37;
+  --chart-accent-fade: rgba(26, 127, 55, 0.08);
+  --chart-neutral: #8a8a8a;
 
-  --heatmap-empty: #ebedf0;
+  --heatmap-empty: #ebebec;
   --heatmap-l1: #9be9a8;
   --heatmap-l2: #40c463;
   --heatmap-l3: #30a14e;
   --heatmap-l4: #216e39;
-  --heatmap-stroke: #d0d7de;
+
+  --code-keyword: #a8412a;
+  --code-string: #1a6b32;
+  --code-function: #7d5200;
+  --code-number: #1f5f99;
 }
 
-body {
-  background-color: var(--theme-bg-primary);
-  color: var(--theme-text-primary);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+@layer base {
+  body {
+    background-color: var(--theme-bg-primary);
+    color: var(--theme-text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--theme-accent);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply bg-action text-on-action enabled:hover:bg-action-hover [a&]:hover:bg-action-hover;
+  }
+
+  .btn-secondary {
+    @apply border border-border-default bg-bg-elevated text-text-primary enabled:hover:border-border-strong [a&]:hover:border-border-strong;
+  }
+
+  /* Text-only actions, like Clear or Share. */
+  .btn-quiet {
+    @apply inline-flex h-8 shrink-0 items-center gap-2 rounded-lg px-2 text-[13px] text-text-secondary transition-colors hover:bg-bg-elevated hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .panel {
+    @apply rounded-xl border border-border-default bg-bg-surface;
+  }
+
+  /* One contribution square: the logo, list markers and status dots are all made of these. */
+  .square {
+    @apply inline-block size-2 shrink-0 rounded-[2px];
+  }
+}
+
+/* Prism tokens, drawn from the same muted palette in both themes. */
+.token.comment,
+.token.prolog,
+.token.cdata {
+  color: var(--theme-text-muted);
+}
+
+.token.punctuation,
+.token.operator {
+  color: var(--theme-text-secondary);
+}
+
+.token.keyword,
+.token.tag,
+.token.important,
+.token.atrule {
+  color: var(--code-keyword);
+}
+
+.token.string,
+.token.attr-value,
+.token.char,
+.token.regex,
+.token.inserted {
+  color: var(--code-string);
+}
+
+.token.function,
+.token.class-name,
+.token.attr-name,
+.token.property {
+  color: var(--code-function);
+}
+
+.token.number,
+.token.boolean,
+.token.constant,
+.token.symbol {
+  color: var(--code-number);
+}
+
+.token.deleted {
+  color: var(--theme-danger);
 }

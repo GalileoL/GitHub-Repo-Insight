@@ -262,7 +262,7 @@ export function renderMarkdownInline(text: string): React.ReactNode[] {
               href={b}
               target="_blank"
               rel="noreferrer noopener"
-              className="text-accent-teal hover:underline"
+              className="text-text-primary underline decoration-border-strong underline-offset-2 hover:decoration-current"
             >
               {a}
             </a>,
@@ -291,7 +291,7 @@ export function renderMarkdownInline(text: string): React.ReactNode[] {
         break;
       case 'inlineCode':
         nodes.push(
-          <code key={key++} className="text-accent-teal bg-bg-elevated px-1 py-0.5 rounded text-xs">
+          <code key={key++} className="rounded bg-bg-elevated px-1 py-0.5 font-mono text-[0.9em] break-words">
             {a}
           </code>,
         );
@@ -300,7 +300,8 @@ export function renderMarkdownInline(text: string): React.ReactNode[] {
         nodes.push(
           <span
             key={key++}
-            className="inline-flex items-center justify-center h-5 w-5 rounded-full bg-accent-teal/20 text-accent-teal text-xs font-medium"
+            title={`Source ${a}`}
+            className="mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded bg-accent/15 px-1 align-[1px] font-mono text-[11px] text-accent"
           >
             {a}
           </span>,

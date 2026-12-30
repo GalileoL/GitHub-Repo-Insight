@@ -39,62 +39,50 @@ export default function SharePage() {
   }, [id]);
 
   if (!id) {
-    return (
-      <div className="p-10 text-center">
-        <h1 className="text-xl font-semibold">Invalid share link</h1>
-        <p className="text-sm text-text-muted mt-2">This share link does not contain a valid id.</p>
-        <div className="mt-4">
-          <Link to="/" className="text-accent-teal hover:underline">
-            Go back home
-          </Link>
-        </div>
-      </div>
-    );
+    return <ShareMessage title="This share link is not valid" detail="The address has no answer id in it" />;
   }
 
   if (loading) {
     return (
-      <div className="p-10 text-center">
-        <div className="h-10 w-10 rounded-full border-2 border-border-default border-t-accent-teal animate-spin mx-auto" />
-        <p className="text-sm text-text-muted mt-3">Loading shared answer…</p>
-      </div>
+      <p className="mx-auto max-w-3xl px-4 pt-16 text-sm text-text-muted sm:px-6" role="status">
+        Loading the shared answer
+      </p>
     );
   }
 
   if (error) {
-    return (
-      <div className="p-10 text-center">
-        <h1 className="text-xl font-semibold text-accent-red">Unable to load share</h1>
-        <p className="text-sm text-text-muted mt-2">{error}</p>
-        <div className="mt-4">
-          <Link to="/" className="text-accent-teal hover:underline">
-            Go back home
-          </Link>
-        </div>
-      </div>
-    );
+    return <ShareMessage title="This answer could not be loaded" detail={error} />;
   }
 
   if (!entry) return null;
 
   return (
-    <div className="space-y-6 p-6">
-      <div className="rounded-xl border border-border-default bg-bg-surface p-6">
-        <h1 className="text-lg font-semibold text-text-primary">Shared Answer</h1>
-        <p className="text-sm text-text-muted mt-1">Question: {entry.question}</p>
-        <p className="text-sm text-text-muted">Repo: {entry.repo}</p>
-        <p className="text-xs text-text-muted mt-2">Shared on {new Date(entry.createdAt).toLocaleString()}</p>
-      </div>
-
-      <AnswerCard answer={entry.answer} isLoading={false} />
-
-      {entry.sources?.length > 0 && <SourceList sources={entry.sources} />}
-
-      <div className="text-sm text-text-muted">
-        <Link to="/" className="text-accent-teal hover:underline">
-          Back to app
+    <div className="mx-auto max-w-3xl px-4 pt-10 pb-16 sm:px-6">
+      <h1 className="text-[28px] leading-9 font-medium text-pretty break-words text-text-primary">{entry.question}</h1>
+      <p className="mt-3 text-[13px] leading-5 text-text-muted">
+        Shared answer about{' '}
+        <Link to={`/repo/${entry.repo}`} className="text-text-secondary underline hover:text-text-primary">
+          {entry.repo}
         </Link>
+        , {new Date(entry.createdAt).toLocaleString()}
+      </p>
+
+      <div className="mt-8 space-y-4">
+        <AnswerCard answer={entry.answer} isLoading={false} />
+        {entry.sources?.length > 0 && <SourceList sources={entry.sources} />}
       </div>
+    </div>
+  );
+}
+
+function ShareMessage({ title, detail }: { title: string; detail: string }) {
+  return (
+    <div className="mx-auto max-w-3xl px-4 pt-16 sm:px-6">
+      <h1 className="text-[28px] leading-9 font-medium text-text-primary">{title}</h1>
+      <p className="mt-2 text-[15px] leading-6 text-text-secondary">{detail}</p>
+      <Link to="/" className="btn btn-secondary mt-6">
+        Go to the home page
+      </Link>
     </div>
   );
 }

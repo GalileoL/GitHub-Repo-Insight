@@ -14,17 +14,18 @@ interface SuggestedQuestionsProps {
 
 export default function SuggestedQuestions({ onSelect, disabled }: SuggestedQuestionsProps) {
   return (
-    <div className="flex flex-wrap gap-2">
+    <ul className="grid gap-x-6 sm:grid-cols-2">
       {SUGGESTED.map((q) => (
-        <button
-          key={q}
-          onClick={() => onSelect(q)}
-          disabled={disabled}
-          className="rounded-lg border border-border-default bg-bg-surface px-3 py-1.5 text-sm text-text-secondary transition-colors hover:border-accent-teal hover:text-accent-teal disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {q}
-        </button>
+        <li key={q} className="border-b border-border-default">
+          <button
+            onClick={() => onSelect(q)}
+            disabled={disabled}
+            className="w-full py-3 text-left text-sm text-text-secondary transition-colors hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {q}
+          </button>
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }

@@ -27,6 +27,15 @@ Keep it up to date when architecture, APIs, or conventions change.
   - Monthly issue/PR trend counts are fetched via one GraphQL aliased search query
   - Data transformers map API responses to chart-ready shape
   - Chart components render language, commits, contributors, issues/PR trends, releases
+  - GitHub's commit weeks and days are UTC; `transformers.ts` must read them with `.utc()` or the calendar shifts west of UTC
+- UI system (`src/index.css`):
+  - Theme tokens per `.dark` / `.light`; one accent (`accent`, contribution green), `warning` / `danger` for states only, primary buttons use `action`
+  - Shared classes: `.btn` (`-primary`, `-secondary`), `.btn-quiet`, `.panel`, `.square` (the contribution square used for the logo, list markers and status)
+  - Only the two trend charts use ECharts; languages and contributors are HTML lists, and the calendar is `ContributionGrid`, shared with the home page
+  - ECharts reads colors from `--chart-*` through `chartColors()` and only parses the comma form of `rgba()`
+  - Dashboard cards wrap by the starting widths in `CARD_SIZES`, so any saved order fills its rows
+  - `src/router/index.tsx`: unknown paths render `NotFoundPage` in the layout; the root `errorElement` (`RouteErrorPage`) covers render errors and failed page chunks, so it must not depend on stores or lazy code
+  - The home page calendar is a saved copy of real data in `src/constants/react-activity.ts` (2026, no API call)
 - Ask Repo flow:
   - `AskRepoPanel` checks index status (`/api/rag/status`)
   - User signs in via `/api/auth/start` (served by `api/auth/[action].ts`, server-generated state + PKCE), callback exchanges code at `/api/auth/github`
@@ -250,7 +259,7 @@ Single JSON log line per request with: mode, reasonCodes, rewriteScore, riskScor
 - **Mechanism**: `ref={virtualizer.measureElement}` + `data-index` on each item; ResizeObserver measures actual DOM height after first render; `estimateSize: () => 80` is initial estimate only
 - **Body summary**: `stripMarkdown()` (module-scope) uses context-aware replacements (capturing groups for bold/italic, line-anchored `^` for headings/lists/blockquotes) — avoids corrupting `C#`, `bug-fix`, version strings. `truncateCodePoints(str, 160)` (early-exit iterator) replaces `[...str].slice()` for emoji-safe, allocation-efficient truncation → `line-clamp-2`
 - **Data flow**: `GitHubRelease.body` → `transformReleases` (`body: release.body`) → `ReleaseTimelineData.body: string | null` (non-optional) → component
-- `SourceList` also uses `@tanstack/react-virtual` but fixed-height (92px)
+- `SourceList` also uses `@tanstack/react-virtual`, measuring each row the same way (92px is only the estimate)
 
 ## Redis Usage Summary
 

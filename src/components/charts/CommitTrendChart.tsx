@@ -12,49 +12,61 @@ interface CommitTrendChartProps {
   error: Error | null;
 }
 
+/** Week labels look like "Jan 04"; the axis only names a month at its first week. */
+function startsMonth(weeks: string[], index: number): boolean {
+  return index === 0 || weeks[index].slice(0, 3) !== weeks[index - 1].slice(0, 3);
+}
+
 export default function CommitTrendChart({ data, loading, error }: CommitTrendChartProps) {
   const themeMode = useThemeStore((s) => s.mode);
   const option = useMemo<EChartsOption | null>(() => {
     if (!data) return null;
     const c = chartColors();
+    const weeks = data.map((d) => d.week);
     return {
+      textStyle: { fontFamily: c.fontFamily },
       tooltip: {
         trigger: 'axis',
         backgroundColor: c.tooltipBg,
         borderColor: c.tooltipBorder,
-        textStyle: { color: c.tooltipText },
+        textStyle: { color: c.tooltipText, fontSize: 13 },
+        axisPointer: { lineStyle: { color: c.neutral, type: 'solid' } },
       },
-      grid: { left: 50, right: 30, top: 20, bottom: 40 },
+      grid: { left: 32, right: 8, top: 8, bottom: 28 },
       xAxis: {
         type: 'category',
-        data: data.map((d) => d.week),
+        boundaryGap: false,
+        data: weeks,
         axisLine: { lineStyle: { color: c.axisLine } },
-        axisLabel: { color: c.axisLabel, rotate: 45, fontSize: 11 },
-        axisTick: { lineStyle: { color: c.axisLine } },
+        axisLabel: {
+          color: c.axisLabel,
+          fontSize: 12,
+          align: 'left',
+          hideOverlap: true,
+          interval: (index: number) => startsMonth(weeks, index),
+          formatter: (week: string) => week.slice(0, 3),
+        },
+        axisTick: { show: false },
       },
       yAxis: {
         type: 'value',
-        axisLine: { lineStyle: { color: c.axisLine } },
-        axisLabel: { color: c.axisLabel },
+        minInterval: 1,
+        axisLabel: { color: c.axisLabel, fontSize: 12 },
         splitLine: { lineStyle: { color: c.splitLine } },
       },
       series: [
         {
+          name: 'Commits',
           type: 'line',
           data: data.map((d) => d.commits),
-          smooth: true,
+          smooth: 0.3,
+          smoothMonotone: 'x',
           showSymbol: false,
-          lineStyle: { color: '#3fb950', width: 2 },
-          areaStyle: {
-            color: {
-              type: 'linear',
-              x: 0, y: 0, x2: 0, y2: 1,
-              colorStops: [
-                { offset: 0, color: 'rgba(63, 185, 80, 0.3)' },
-                { offset: 1, color: 'rgba(63, 185, 80, 0.02)' },
-              ],
-            },
-          },
+          symbol: 'rect',
+          symbolSize: 8,
+          itemStyle: { color: c.accent, borderColor: c.surface, borderWidth: 2 },
+          lineStyle: { color: c.accent, width: 2 },
+          areaStyle: { color: c.accentFade },
         },
       ],
     };
