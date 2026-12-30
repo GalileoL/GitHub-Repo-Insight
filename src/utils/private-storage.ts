@@ -38,10 +38,6 @@ const SIGNED_OUT_KEY = 'signed-out-at';
 function leaveSession(): void {
   clearPrivateStorage();
   window.addEventListener('pagehide', clearPrivateStorage);
-  window.addEventListener('pageshow', (event) => {
-    // The back button can restore this page, with its old state, from memory.
-    if (event.persisted) window.location.reload();
-  });
   window.location.replace('/');
 }
 
@@ -55,11 +51,28 @@ export function endSession(): void {
   leaveSession();
 }
 
-/** Follow a sign-out that happens in another tab. */
+/** Follow a sign-out that happens in another tab, or while this page was in the back/forward cache. */
 export function listenForSignOut(): () => void {
+  const readSignOut = () => {
+    try {
+      return localStorage.getItem(SIGNED_OUT_KEY);
+    } catch {
+      return null;
+    }
+  };
+  const signOutAtLoad = readSignOut();
+
   const onStorage = (event: StorageEvent) => {
     if (event.key === SIGNED_OUT_KEY && event.newValue) leaveSession();
   };
+  // The back button can restore a page, with its old state, that was asleep during a sign-out.
+  const onPageShow = (event: PageTransitionEvent) => {
+    if (event.persisted && readSignOut() !== signOutAtLoad) leaveSession();
+  };
   window.addEventListener('storage', onStorage);
-  return () => window.removeEventListener('storage', onStorage);
+  window.addEventListener('pageshow', onPageShow);
+  return () => {
+    window.removeEventListener('storage', onStorage);
+    window.removeEventListener('pageshow', onPageShow);
+  };
 }

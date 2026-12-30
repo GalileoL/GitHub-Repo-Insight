@@ -177,6 +177,40 @@ describe('useAskRepo requestId lifecycle', () => {
     expect(Object.keys(localStorage).filter((key) => key.startsWith('ask-'))).toEqual([]);
   });
 
+  it('ignores late callbacks of a resumed stream after a history entry is opened', async () => {
+    type Options = { onStatus?: (s: string) => void; onMetrics?: (m: object) => void; onDelta?: (d: string, seq: number) => void };
+    let resumed: Options = {};
+    mockAskRepoStream
+      .mockImplementationOnce(async (_repo, _question, _token, options: Options) => {
+        options.onMetrics?.({ requestId: 'req_old', startTime: 0 });
+        options.onStatus?.('cancelled');
+      })
+      .mockImplementationOnce((_repo, _question, _token, options: Options) => {
+        resumed = options;
+        return new Promise(() => {});
+      });
+
+    await act(async () => {
+      api!.ask('Interrupted');
+      await flush();
+    });
+    await act(async () => {
+      void api!.retry();
+      await flush();
+    });
+    await act(async () => {
+      api!.showCached({ answer: 'old answer', sources: [] });
+      resumed.onDelta?.(' late', 9);
+      resumed.onStatus?.('cancelled');
+      resumed.onMetrics?.({ requestId: 'req_old', startTime: 0 });
+      await flush();
+    });
+
+    expect(api!.streamStatus).toBe('done');
+    expect(api!.streamingAnswer).toBe('old answer');
+    expect(api!.getRequestId()).toBeNull();
+  });
+
   it('aborts a running stream on unmount', async () => {
     let signal: AbortSignal | undefined;
     mockAskRepoStream.mockImplementation((_repo, _question, _token, options) => {

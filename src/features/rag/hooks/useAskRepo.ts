@@ -56,6 +56,8 @@ export function useAskRepo(repo: string, login: string) {
   const isResumingRef = useRef(false);
   const streamCompletedRef = useRef(false);
   const retryCountRef = useRef(0);
+  // Bumped when the panel moves on to another answer; callbacks of older streams are then ignored.
+  const viewRef = useRef(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { history, addEntry, updateEntry, clearHistory } = useAskHistory(repo, login);
 
@@ -114,6 +116,7 @@ export function useAskRepo(repo: string, login: string) {
       answerRef.current = '';
       sourcesRef.current = [];
       
+      const view = ++viewRef.current;
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
@@ -125,6 +128,7 @@ export function useAskRepo(repo: string, login: string) {
           {
             signal: controller.signal,
             onDelta: (delta, seq) => {
+              if (view !== viewRef.current) return;
               if (typeof seq === 'number') {
                 lastSeqRef.current = seq;
               }
@@ -138,14 +142,17 @@ export function useAskRepo(repo: string, login: string) {
               }
             },
             onSources: (newSources) => {
+              if (view !== viewRef.current) return;
               sourcesRef.current = newSources;
               setSources(newSources);
             },
             onError: (error) => {
+              if (view !== viewRef.current) return;
               setStreamError(error);
               setStreamStatus('error');
             },
             onStatus: (status) => {
+              if (view !== viewRef.current) return;
               // Whoever aborted this stream has already set the status to show.
               if (controller.signal.aborted) return;
               // When resuming, keep the UI in "reconnecting" until the connection stabilizes
@@ -159,6 +166,7 @@ export function useAskRepo(repo: string, login: string) {
               setStreamStatus(status);
             },
             onMetrics: (metrics) => {
+              if (view !== viewRef.current) return;
               requestIdRef.current = metrics.requestId;
               if (typeof metrics.chunkCount === 'number' && metrics.chunkCount > lastSeqRef.current) {
                 lastSeqRef.current = metrics.chunkCount;
@@ -168,7 +176,7 @@ export function useAskRepo(repo: string, login: string) {
         );
         flushBufferedDeltas();
         // Cache the fully streamed answer for quick re-use
-        if (answerRef.current && streamCompletedRef.current && !controller.signal.aborted) {
+        if (answerRef.current && streamCompletedRef.current && !controller.signal.aborted && view === viewRef.current) {
           addEntry({
             question,
             answer: answerRef.current,
@@ -227,6 +235,7 @@ export function useAskRepo(repo: string, login: string) {
     // If we have an active request ID, try resuming the previous stream
     if (requestIdRef.current) {
       // Start a new abort controller for the resumed stream
+      const view = ++viewRef.current;
       abortControllerRef.current = new AbortController();
       setStreamError(null);
       setStreamStatus('reconnecting');
@@ -240,6 +249,7 @@ export function useAskRepo(repo: string, login: string) {
             lastSeq: lastSeqRef.current,
             resume: true,
             onDelta: (delta, seq) => {
+              if (view !== viewRef.current) return;
               if (typeof seq === 'number') {
                 lastSeqRef.current = seq;
               }
@@ -252,20 +262,24 @@ export function useAskRepo(repo: string, login: string) {
               }
             },
             onSources: (newSources) => {
+              if (view !== viewRef.current) return;
               sourcesRef.current = newSources;
               setSources(newSources);
             },
             onError: (error) => {
+              if (view !== viewRef.current) return;
               setStreamError(error);
               setStreamStatus('error');
             },
             onStatus: (status) => {
+              if (view !== viewRef.current) return;
               if (status === 'done') {
                 streamCompletedRef.current = true;
               }
               setStreamStatus(status);
             },
             onMetrics: (metrics) => {
+              if (view !== viewRef.current) return;
               requestIdRef.current = metrics.requestId;
               if (typeof metrics.chunkCount === 'number' && metrics.chunkCount > lastSeqRef.current) {
                 lastSeqRef.current = metrics.chunkCount;
@@ -273,6 +287,7 @@ export function useAskRepo(repo: string, login: string) {
             },
           });
         } catch (err) {
+          if (view !== viewRef.current) return;
           const message = err instanceof Error ? err.message : String(err);
           const retryable = /failed to fetch|network|timeout|connection|abort/i.test(message);
           const sessionGone = /session not found|not found or expired|checkpoint is stale/i.test(message);
@@ -291,7 +306,7 @@ export function useAskRepo(repo: string, login: string) {
             setStreamStatus('error');
           }
         } finally {
-          isResumingRef.current = false;
+          if (view === viewRef.current) isResumingRef.current = false;
         }
       };
 
@@ -305,8 +320,11 @@ export function useAskRepo(repo: string, login: string) {
   /** Show a cached history entry directly without making an API call */
   const showCached = useCallback(
     (entry: { answer: string; sources: Source[] }) => {
+      viewRef.current += 1;
       abortControllerRef.current?.abort();
       abortControllerRef.current = null;
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
       deltaBufferRef.current = '';
       mutation.reset();
       setPreviousAnswer(null);
@@ -326,6 +344,8 @@ export function useAskRepo(repo: string, login: string) {
   );
 
   const reset = useCallback(() => {
+    viewRef.current += 1;
+    deltaBufferRef.current = '';
     setStreamingAnswer('');
     setSources([]);
     setStreamStatus('idle');
