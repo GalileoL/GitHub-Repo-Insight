@@ -96,6 +96,7 @@ cp .env.example .env
 | `UPSTASH_REDIS_REST_URL` | Upstash Redis REST endpoint (for rate limiting, chunk-count caching, stream sessions, and share links) |
 | `UPSTASH_REDIS_REST_TOKEN` | Upstash Redis authentication token |
 | `LLM_PROVIDER` | LLM provider: `openai` \| `deepseek` \| `groq` \| `gemini` \| `claude` (default: `openai`) |
+| `LLM_MODEL` | Optional model ID override for the selected provider |
 | `DEEPSEEK_API_KEY` | DeepSeek API key (required when `LLM_PROVIDER=deepseek`) |
 | `GROQ_API_KEY` | Groq API key (required when `LLM_PROVIDER=groq`) |
 | `GEMINI_API_KEY` | Google Gemini API key (required when `LLM_PROVIDER=gemini`) |
@@ -194,8 +195,8 @@ lib/
 ```
 
 **Dashboard data flow:** Browser → `/api/github` proxy → GitHub API / GraphQL (server-side session token when available) → local ETag-backed cache → transformers → TanStack Query hooks → chart components
-    - Repo overview + language distribution now share one GraphQL snapshot request (`getRepoSnapshot`) via a shared React Query key.
-    - Top contributors are now aggregated from GraphQL commit history (with REST fallback), and monthly issue/PR counts are fetched via one GraphQL aliased search query.
+    - Repo overview + language distribution now share one GraphQL snapshot request (`getRepoSnapshot`) via a shared React Query key, falling back to REST when signed out.
+    - Top contributors come from the REST contributors endpoint, and monthly issue/PR counts are fetched via one GraphQL aliased search query.
 
 **Ask Repo data flow:** Question → auth + rate limit → query router → hybrid retrieval (vector + keyword) → conditional query rewrite (analyze risk + confidence → optional multi-query fan-out) → merge + rerank → LLM → cited answer → optional share link saved in Redis
 

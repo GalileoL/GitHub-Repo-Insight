@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   authenticateRequest: vi.fn(),
+  checkRepoAccess: vi.fn(),
   checkRateLimit: vi.fn(),
   countRepoChunks: vi.fn(),
   getStreamSession: vi.fn(),
@@ -47,6 +48,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../../../lib/rag/auth/index.js', () => ({
   authenticateRequest: mocks.authenticateRequest,
   checkRateLimit: mocks.checkRateLimit,
+}));
+
+vi.mock('../../../../lib/rag/auth/repo-access.js', () => ({
+  checkRepoAccess: mocks.checkRepoAccess,
 }));
 
 vi.mock('../../../../lib/rag/storage/index.js', () => ({
@@ -160,6 +165,7 @@ function createAsyncGenerator(chunks: string[]): AsyncGenerator<string> {
 describe('api/rag/resume handler integration', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.checkRepoAccess.mockImplementation(async (repo: string) => ({ allowed: true, repo: repo.toLowerCase(), indexKey: repo.toLowerCase() }));
     mocks.authenticateRequest.mockResolvedValue({
       authenticated: true,
       login: 'alice',
@@ -189,6 +195,7 @@ describe('api/rag/resume handler integration', () => {
       requestId: 'req_123',
       login: 'alice',
       repo: 'owner/repo',
+      indexKey: 'owner/repo',
       question: 'Where is retryHandler defined?',
       lastSeq: 3,
       partialAnswer: 'partial ',
@@ -227,6 +234,7 @@ describe('api/rag/resume handler integration', () => {
       requestId: 'req_123',
       login: 'alice',
       repo: 'owner/repo',
+      indexKey: 'owner/repo',
       question: 'Where is retryHandler defined?',
       lastSeq: 1,
       partialAnswer: 'partial ',
@@ -306,6 +314,7 @@ describe('api/rag/resume handler integration', () => {
       requestId: 'req_123',
       login: 'alice',
       repo: 'owner/repo',
+      indexKey: 'owner/repo',
       question: 'Where is retryHandler defined?',
       lastSeq: 2,
       partialAnswer: 'partial ',
@@ -324,7 +333,7 @@ describe('api/rag/resume handler integration', () => {
     expect(mocks.generateAnswerStreamFromContext).not.toHaveBeenCalled();
   });
 
-  it('allows snapshot-backed resume even when the GitHub token is temporarily unavailable', async () => {
+  it('rejects snapshot-backed resume without a token, since repo access cannot be verified', async () => {
     mocks.authenticateRequest.mockResolvedValue({
       authenticated: true,
       login: 'alice',
@@ -334,6 +343,7 @@ describe('api/rag/resume handler integration', () => {
       requestId: 'req_123',
       login: 'alice',
       repo: 'owner/repo',
+      indexKey: 'owner/repo',
       question: 'Where is retryHandler defined?',
       lastSeq: 2,
       partialAnswer: 'partial ',
@@ -347,8 +357,38 @@ describe('api/rag/resume handler integration', () => {
 
     await handler(req as never, res as never);
 
-    expect(res.statusCode).toBe(200);
-    expect(mocks.generateAnswerStreamFromContext).toHaveBeenCalledTimes(1);
+    expect(res.statusCode).toBe(401);
+    expect(mocks.generateAnswerStreamFromContext).not.toHaveBeenCalled();
     expect(mocks.codeFetchStage).not.toHaveBeenCalled();
+  });
+
+  it.each(['private:42', undefined])('does not replay a snapshot stored for another repo identity (%s)', async (indexKey) => {
+    mocks.getStreamSession.mockResolvedValue({
+      requestId: 'req_123', login: 'alice', repo: 'org/product', indexKey, question: 'q',
+      createdAt: Date.now(), lastSeq: 0, partialAnswer: '', contextText: 'private context', sources: [],
+    });
+    mocks.checkRepoAccess.mockResolvedValue({ allowed: true, repo: 'org/product', indexKey: 'public:99' });
+    const res = createMockRes();
+
+    await handler(createMockReq({ requestId: 'req_123', lastSeq: 0 }) as never, res as never);
+
+    expect(res.statusCode).toBe(404);
+    expect(res.writes).toEqual([]);
+    expect(mocks.generateAnswerStreamFromContext).not.toHaveBeenCalled();
+  });
+
+  it('does not replay a stored snapshot after repo access is revoked', async () => {
+    mocks.getStreamSession.mockResolvedValue({
+      requestId: 'req_resume_123', login: 'alice', repo: 'org/secret', question: 'q',
+      createdAt: Date.now(), lastSeq: 0, partialAnswer: '', contextText: 'private context', sources: [],
+    });
+    mocks.checkRepoAccess.mockResolvedValue({ allowed: false, status: 404, error: 'denied' });
+    const res = createMockRes();
+
+    await handler(createMockReq({ requestId: 'req_resume_123', lastSeq: 0 }) as never, res as never);
+
+    expect(res.statusCode).toBe(404);
+    expect(res.writes).toEqual([]);
+    expect(mocks.generateAnswerStreamFromContext).not.toHaveBeenCalled();
   });
 });

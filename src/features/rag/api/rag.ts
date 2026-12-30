@@ -147,7 +147,10 @@ export class ClientMetricsRecorder {
 
 export async function fetchIngestStatus(repo: string): Promise<StatusResponse> {
   const res = await fetch(`/api/rag/status?repo=${encodeURIComponent(repo)}`);
-  if (!res.ok) throw new Error('Failed to check index status');
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error ?? 'Failed to check index status');
+  }
   return res.json();
 }
 

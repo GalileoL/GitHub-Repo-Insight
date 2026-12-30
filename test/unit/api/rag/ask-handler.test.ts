@@ -3,6 +3,7 @@ import type { ScoredChunk } from '../../../../lib/rag/types.js';
 
 const mocks = vi.hoisted(() => ({
   authenticateRequest: vi.fn(),
+  checkRepoAccess: vi.fn(),
   checkRateLimit: vi.fn(),
   countRepoChunks: vi.fn(),
   setStreamSessionSnapshot: vi.fn(),
@@ -58,6 +59,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../../../lib/rag/auth/index.js', () => ({
   authenticateRequest: mocks.authenticateRequest,
   checkRateLimit: mocks.checkRateLimit,
+}));
+
+vi.mock('../../../../lib/rag/auth/repo-access.js', () => ({
+  checkRepoAccess: mocks.checkRepoAccess,
 }));
 
 vi.mock('../../../../lib/rag/storage/index.js', () => ({
@@ -214,6 +219,7 @@ function makeCodeChunk(path: string, score = 1): ScoredChunk {
 describe('api/rag/ask handler integration', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.checkRepoAccess.mockImplementation(async (repo: string) => ({ allowed: true, repo: repo.toLowerCase(), indexKey: repo.toLowerCase() }));
 
     mocks.authenticateRequest.mockResolvedValue({
       authenticated: true,
@@ -432,5 +438,29 @@ describe('api/rag/ask handler integration', () => {
     expect(mocks.mergeResults).toHaveBeenCalledTimes(1);
     expect(mocks.toScoredChunks).toHaveBeenCalledTimes(1);
     expect(mocks.rerank).toHaveBeenCalledWith([rewriteChunk], 'How does retry work?', 8);
+  });
+
+  it.each([404, 503])('never reads the shared index when repo access is denied (%i)', async (status) => {
+    mocks.checkRepoAccess.mockResolvedValue({ allowed: false, status, error: 'denied' });
+    const res = createMockRes();
+
+    await handler(createMockReq({ repo: 'org/secret', question: 'what is this?', stream: true }) as never, res as never);
+
+    expect(mocks.checkRepoAccess).toHaveBeenCalledWith('org/secret', 'gh-token');
+    expect(res.statusCode).toBe(status);
+    expect(mocks.checkRateLimit).not.toHaveBeenCalled();
+    expect(mocks.countRepoChunks).not.toHaveBeenCalled();
+    expect(mocks.hybridSearch).not.toHaveBeenCalled();
+  });
+
+  it('queries the index by index key and GitHub by repo name', async () => {
+    mocks.checkRepoAccess.mockResolvedValue({ allowed: true, repo: 'new/name', indexKey: 'private:42' });
+    const res = createMockRes();
+
+    await handler(createMockReq({ repo: 'old/name', question: 'where is retry?' }) as never, res as never);
+
+    expect(mocks.countRepoChunks).toHaveBeenCalledWith('private:42');
+    expect(mocks.hybridSearch.mock.calls[0][1]).toBe('private:42');
+    expect(mocks.fetchFileContentDetailed.mock.calls[0][0]).toBe('new/name');
   });
 });

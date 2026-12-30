@@ -272,6 +272,7 @@ type StreamSession = {
   requestId: string;
   login: string;
   repo: string;
+  indexKey: string;
   question: string;
   createdAt: number; // ms
   lastSeq?: number;
@@ -285,6 +286,7 @@ type StreamSessionSnapshot = {
   requestId: string;
   login: string;
   repo: string;
+  indexKey: string;
   question: string;
   createdAt: number; // ms
   contextText?: string;
@@ -320,6 +322,7 @@ export async function setStreamSession(
     requestId: session.requestId,
     login: session.login,
     repo: session.repo,
+    indexKey: session.indexKey,
     question: session.question,
     createdAt: session.createdAt,
     contextText: session.contextText,
@@ -482,8 +485,15 @@ export async function getEvalFields(
   const r = getRedis();
   if (!r) return {};
   try {
-    const hash = await r.hgetall<EvalHash>(getEvalKey(requestId));
-    if (!hash) return {};
+    const raw = await r.hgetall<Record<string, unknown>>(getEvalKey(requestId));
+    if (!raw) return {};
+    // The Upstash client JSON-parses hash values on read; restore the stored string form.
+    const hash: EvalHash = Object.fromEntries(
+      Object.entries(raw).map(([field, value]) => [
+        field,
+        typeof value === 'string' ? value : JSON.stringify(value),
+      ]),
+    );
     if (!fields || fields.length === 0) return hash;
 
     const filtered: EvalHash = {};

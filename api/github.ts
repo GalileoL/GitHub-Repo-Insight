@@ -2,14 +2,29 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { getGitHubAccessToken } from '../lib/rag/auth/index.js';
 
 const GITHUB_API_BASE = 'https://api.github.com';
-const ALLOWED_PATH_PREFIXES = ['/repos/', '/graphql'];
 
-function parsePath(input: string | string[] | undefined): string | null {
+/**
+ * Resolve a client-supplied path to a GitHub API URL. The allowlist is checked
+ * against the normalized URL, because `/repos/../user` only becomes `/user`
+ * once dot segments are resolved.
+ */
+function resolveTarget(input: unknown, method: 'GET' | 'POST'): URL | null {
   const value = Array.isArray(input) ? input[0] : input;
   if (!value || typeof value !== 'string') return null;
   if (!value.startsWith('/')) return null;
-  if (!ALLOWED_PATH_PREFIXES.some((prefix) => value.startsWith(prefix))) return null;
-  return value;
+
+  let url: URL;
+  try {
+    url = new URL(`${GITHUB_API_BASE}${value}`);
+  } catch {
+    return null;
+  }
+  if (url.origin !== GITHUB_API_BASE) return null;
+  // Encoded separators survive normalization and could be decoded upstream.
+  if (/%(?:2f|5c|2e)/i.test(url.pathname)) return null;
+
+  const allowed = method === 'GET' ? url.pathname.startsWith('/repos/') : url.pathname === '/graphql';
+  return allowed ? url : null;
 }
 
 function setForwardHeaders(res: VercelResponse, upstream: Response): void {
@@ -45,7 +60,7 @@ async function readJsonBody(req: VercelRequest): Promise<Record<string, unknown>
 async function forwardToGitHub(
   req: VercelRequest,
   res: VercelResponse,
-  targetPath: string,
+  url: URL,
   method: 'GET' | 'POST',
   body?: Record<string, unknown>,
 ): Promise<void> {
@@ -60,17 +75,15 @@ async function forwardToGitHub(
     headers['If-None-Match'] = ifNoneMatch;
   }
 
-  const url = new URL(`${GITHUB_API_BASE}${targetPath}`);
   if (method === 'GET') {
-    const queryParams = new URLSearchParams();
+    // `path` may carry its own query string; extra top-level params are merged in.
     for (const [key, value] of Object.entries(req.query)) {
       if (key === 'path') continue;
       const raw = Array.isArray(value) ? value[0] : value;
       if (typeof raw === 'string' && raw.length > 0) {
-        queryParams.set(key, raw);
+        url.searchParams.set(key, raw);
       }
     }
-    url.search = queryParams.toString();
   } else {
     headers['Content-Type'] = 'application/json';
   }
@@ -104,18 +117,18 @@ async function forwardToGitHub(
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method === 'GET') {
-    const targetPath = parsePath(req.query.path);
-    if (!targetPath) {
+    const target = resolveTarget(req.query.path, 'GET');
+    if (!target) {
       return res.status(400).json({ error: 'Missing or invalid GitHub path.' });
     }
 
-    return forwardToGitHub(req, res, targetPath, 'GET');
+    return forwardToGitHub(req, res, target, 'GET');
   }
 
   if (req.method === 'POST') {
     const body = await readJsonBody(req);
-    const targetPath = typeof body.path === 'string' ? parsePath(body.path) : null;
-    if (!targetPath) {
+    const target = resolveTarget(body.path, 'POST');
+    if (!target) {
       return res.status(400).json({ error: 'Missing or invalid GitHub path.' });
     }
 
@@ -124,7 +137,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({ error: 'Unsupported GitHub proxy method.' });
     }
 
-    return forwardToGitHub(req, res, targetPath, 'POST', {
+    return forwardToGitHub(req, res, target, 'POST', {
       query: typeof body.query === 'string' ? body.query : '',
       variables: body.variables && typeof body.variables === 'object' && !Array.isArray(body.variables)
         ? body.variables

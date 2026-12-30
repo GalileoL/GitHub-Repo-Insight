@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as storage from '../../../../lib/rag/storage/index.js';
 import * as auth from '../../../../lib/rag/auth/index.js';
+import * as repoAccess from '../../../../lib/rag/auth/repo-access.js';
 
 import shareHandler from '../../../../api/rag/share/[id].js';
 import statusHandler from '../../../../api/rag/status.js';
@@ -121,7 +122,27 @@ describe('rag cache headers and conditional responses', () => {
     expect(res.body).toEqual({ error: 'Method not allowed' });
   });
 
+  it('hides status from anonymous callers and callers without repo access', async () => {
+    const count = vi.spyOn(storage, 'countRepoChunks').mockResolvedValue(12);
+    const authenticate = vi.spyOn(auth, 'authenticateRequest').mockResolvedValue({ authenticated: false, error: 'sign in' });
+    const req: MockReq = { method: 'GET', query: { repo: 'org/secret' }, headers: {} };
+
+    const anonymous = createMockRes();
+    await statusHandler(req as never, anonymous as never);
+    expect(anonymous.statusCode).toBe(401);
+
+    authenticate.mockResolvedValue({ authenticated: true, login: 'mallory', token: 't' });
+    vi.spyOn(repoAccess, 'checkRepoAccess').mockResolvedValue({ allowed: false, status: 404, error: 'denied' });
+    const denied = createMockRes();
+    await statusHandler(req as never, denied as never);
+    expect(denied.statusCode).toBe(404);
+    expect(denied.getHeader('Cache-Control')).toBe('private, no-store');
+    expect(count).not.toHaveBeenCalled();
+  });
+
   it('returns 304 for status endpoint when ETag matches', async () => {
+    vi.spyOn(auth, 'authenticateRequest').mockResolvedValue({ authenticated: true, login: 'alice', token: 't' });
+    vi.spyOn(repoAccess, 'checkRepoAccess').mockResolvedValue({ allowed: true, repo: 'owner/repo', indexKey: 'owner/repo' });
     vi.spyOn(storage, 'countRepoChunks').mockResolvedValue(12);
 
     const req: MockReq = {

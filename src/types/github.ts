@@ -8,6 +8,7 @@ export interface GitHubRepo {
   forks_count: number;
   watchers_count: number;
   open_issues_count: number;
+  open_issues_includes_prs?: boolean;
   license: { name: string; spdx_id: string } | null;
   created_at: string;
   updated_at: string;

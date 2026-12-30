@@ -125,6 +125,14 @@ describe('fetchRepoData', () => {
                     publishedAt: '2024-03-15T00:00:00Z',
                     isPrerelease: false,
                   },
+                  {
+                    tagName: 'v2.0.0',
+                    name: 'Draft',
+                    body: null,
+                    url: 'https://github.com/owner/repo/releases/tag/untagged',
+                    publishedAt: null,
+                    isPrerelease: false,
+                  },
                 ],
               },
               defaultBranchRef: {

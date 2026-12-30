@@ -1,10 +1,11 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { fetchIngestStatus, ingestRepo } from '../api/rag';
 
-export function useIngestStatus(repo: string) {
+export function useIngestStatus(repo: string, login: string | undefined) {
   return useQuery({
-    queryKey: ['rag-status', repo],
+    queryKey: ['rag-status', repo, login],
     queryFn: () => fetchIngestStatus(repo),
+    enabled: !!login,
     staleTime: 60_000,
     retry: 1,
   });

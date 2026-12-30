@@ -12,16 +12,22 @@ interface AskRepoPanelProps {
   repo: string;
 }
 
-export default function AskRepoPanel({ owner, repo }: AskRepoPanelProps) {
+/** Remounts per user and repo, so answers and history never carry over between them. */
+export default function AskRepoPanel(props: AskRepoPanelProps) {
+  const login = useAuthStore((s) => s.user?.login);
+  return <AskRepoPanelContent key={`${login ?? ''}:${props.owner}/${props.repo}`} {...props} />;
+}
+
+function AskRepoPanelContent({ owner, repo }: AskRepoPanelProps) {
   const fullRepo = `${owner}/${repo}`;
   const [question, setQuestion] = useState('');
 
   const user = useAuthStore((s) => s.user);
   const isLoggedIn = !!user;
 
-  const status = useIngestStatus(fullRepo);
+  const status = useIngestStatus(fullRepo, user?.login);
   const ingest = useIngestRepo(fullRepo);
-  const ask = useAskRepo(fullRepo);
+  const ask = useAskRepo(fullRepo, user?.login ?? '');
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
   const [isSharing, setIsSharing] = useState(false);

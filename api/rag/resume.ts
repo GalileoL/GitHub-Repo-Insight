@@ -8,10 +8,10 @@ import {
   buildContextText,
 } from '../../lib/rag/llm/index.js';
 import { authenticateRequest, checkRateLimit } from '../../lib/rag/auth/index.js';
+import { checkRepoAccess } from '../../lib/rag/auth/repo-access.js';
 import {
   countRepoChunks,
   getStreamSession,
-  normalizeRepo,
   setStreamSessionSnapshot,
   setStreamSessionProgress,
   deleteStreamSession,
@@ -98,13 +98,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(403).json({ error: 'Cannot resume stream for a different user' });
   }
 
-  const repo = normalizeRepo(session.repo);
+  if (!auth.token) {
+    return res.status(401).json({ error: 'Missing GitHub access token in authenticated session.' });
+  }
+
+  // The stored snapshot contains repo content; access may have been revoked since.
+  const access = await checkRepoAccess(session.repo, auth.token);
+  if (!access.allowed) {
+    return res.status(access.status).json({ error: access.error });
+  }
+
+  const { repo, indexKey } = access;
+  if (session.indexKey !== indexKey) {
+    // Another repo now has this name, or its visibility changed.
+    return res.status(404).json({ error: 'Stream session not found or expired' });
+  }
   const question = session.question;
   const hasSnapshot = typeof session.contextText === 'string' && Array.isArray(session.sources);
   const storedContextText = session.contextText ?? '';
   const storedContextPrefix = session.contextPrefix;
   const storedSources = session.sources ?? [];
-  const token = auth.token ?? null;
+  const token = auth.token;
 
   try {
     // --- Rate limit ---
@@ -128,7 +142,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (!hasSnapshot) {
       // Fast-fail for repos that have not been indexed yet.
-      const chunkCount = await countRepoChunks(repo);
+      const chunkCount = await countRepoChunks(indexKey);
       if (chunkCount === 0) {
         return res.status(200).json({
           answer: 'This repository has not been indexed yet. Please index it first before asking questions.',
@@ -142,7 +156,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       category = classified.category;
 
       // 2. Hybrid retrieval
-      chunks = await hybridSearch(question, repo, 8, typeFilter, category);
+      chunks = await hybridSearch(question, indexKey, 8, typeFilter, category);
 
       if (chunks.length === 0) {
         return res.status(200).json({
@@ -151,7 +165,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
       }
 
-      if (category === 'code' && token) {
+      if (category === 'code') {
         try {
           codeFetchResult = await codeFetchStage(chunks, repo, token);
           if (codeFetchResult.codeContext) {
@@ -188,6 +202,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       requestId,
       login: auth.login!,
       repo,
+      indexKey,
       question,
       createdAt: Date.now(),
       contextText,

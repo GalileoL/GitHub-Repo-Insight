@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   authenticateRequest: vi.fn(),
+  checkRepoAccess: vi.fn(),
   checkIngestRateLimit: vi.fn(),
   fetchRepoData: vi.fn(),
   fetchRepoSourceFiles: vi.fn(),
@@ -37,6 +38,10 @@ vi.mock('../../../../lib/rag/embeddings/index.js', () => ({
 
 vi.mock('../../../../lib/rag/llm/index.js', () => ({
   prewarmEmbeddings: mocks.prewarmEmbeddings,
+}));
+
+vi.mock('../../../../lib/rag/auth/repo-access.js', () => ({
+  checkRepoAccess: mocks.checkRepoAccess,
 }));
 
 vi.mock('../../../../lib/rag/storage/index.js', () => ({
@@ -90,6 +95,7 @@ function createMockRes(): MockRes {
 describe('api/rag/ingest handler', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.checkRepoAccess.mockImplementation(async (repo: string) => ({ allowed: true, repo: repo.toLowerCase(), indexKey: repo.toLowerCase() }));
     mocks.authenticateRequest.mockResolvedValue({
       authenticated: true,
       login: 'alice',
@@ -132,5 +138,71 @@ describe('api/rag/ingest handler', () => {
     expect(mocks.deleteRepoChunks).not.toHaveBeenCalled();
     expect(mocks.upsertChunks).not.toHaveBeenCalled();
     expect(mocks.chunkRepoData).not.toHaveBeenCalled();
+  });
+
+  it('rejects repos the caller cannot access without spending quota', async () => {
+    mocks.checkRepoAccess.mockResolvedValue({ allowed: false, status: 404, error: 'denied' });
+    const res = createMockRes();
+
+    await handler({ method: 'POST', body: { repo: 'org/secret' } } as never, res as never);
+
+    expect(res.statusCode).toBe(404);
+    expect(mocks.checkIngestRateLimit).not.toHaveBeenCalled();
+    expect(mocks.fetchRepoData).not.toHaveBeenCalled();
+  });
+
+  it('stores private repo chunks only under the private index key', async () => {
+    mocks.checkRepoAccess.mockResolvedValue({ allowed: true, repo: 'org/secret', indexKey: 'private:42' });
+    mocks.fetchRepoSourceFiles.mockResolvedValue({ files: [], headSha: 'sha' });
+    mocks.chunkRepoData.mockReturnValue([
+      { id: 'org/secret:readme:0', content: 'x', metadata: { repo: 'org/secret', type: 'readme', title: 't', githubUrl: 'https://github.com/org/secret' } },
+    ]);
+    mocks.embedTexts.mockResolvedValue([[1]]);
+    const res = createMockRes();
+
+    await handler({ method: 'POST', body: { repo: 'org/secret' } } as never, res as never);
+
+    expect(res.statusCode).toBe(200);
+    expect(mocks.fetchRepoData).toHaveBeenCalledWith('org/secret', 'gh-token');
+    expect(mocks.deleteRepoChunks).toHaveBeenCalledWith('private:42');
+    expect(mocks.setRepoChunkCount).toHaveBeenCalledWith('private:42', 1);
+    expect(mocks.upsertChunks.mock.calls[0][0]).toEqual([
+      expect.objectContaining({ id: 'private:42:readme:0', metadata: expect.objectContaining({ repo: 'private:42' }) }),
+    ]);
+  });
+
+  it.each([
+    [{ allowed: true, repo: 'org/product', indexKey: 'private:42' }, 409],
+    [{ allowed: false, status: 404, error: 'denied' }, 404],
+  ])('stores nothing if the repo changes during ingestion', async (current, status) => {
+    mocks.checkRepoAccess
+      .mockResolvedValueOnce({ allowed: true, repo: 'org/product', indexKey: 'public:42' })
+      .mockResolvedValueOnce(current);
+    mocks.fetchRepoSourceFiles.mockResolvedValue({ files: [], headSha: 'sha' });
+    mocks.chunkRepoData.mockReturnValue([
+      { id: 'org/product:readme:0', content: 'x', metadata: { repo: 'org/product', type: 'readme' } },
+    ]);
+    mocks.embedTexts.mockResolvedValue([[1]]);
+    const res = createMockRes();
+
+    await handler({ method: 'POST', body: { repo: 'org/product' } } as never, res as never);
+
+    expect(res.statusCode).toBe(status);
+    expect(mocks.deleteRepoChunks).not.toHaveBeenCalled();
+    expect(mocks.upsertChunks).not.toHaveBeenCalled();
+    expect(mocks.setRepoChunkCount).not.toHaveBeenCalled();
+  });
+
+  it('removes old chunks when a repo no longer has anything to index', async () => {
+    mocks.fetchRepoSourceFiles.mockResolvedValue({ files: [], headSha: 'sha' });
+    mocks.chunkRepoData.mockReturnValue([]);
+    mocks.embedTexts.mockResolvedValue([]);
+    const res = createMockRes();
+
+    await handler({ method: 'POST', body: { repo: 'owner/repo' } } as never, res as never);
+
+    expect(res.statusCode).toBe(200);
+    expect(mocks.deleteRepoChunks).toHaveBeenCalledWith('owner/repo');
+    expect(mocks.setRepoChunkCount).toHaveBeenCalledWith('owner/repo', 0);
   });
 });

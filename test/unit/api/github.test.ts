@@ -189,4 +189,36 @@ describe('api/github proxy', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body).toEqual({ data: { repository: { name: 'repo' } } });
   });
+
+  function stubUpstream() {
+    const urls: string[] = [];
+    globalThis.fetch = vi.fn(async (url: string) => {
+      urls.push(String(url));
+      return new Response('[]', { status: 200 });
+    }) as unknown as typeof globalThis.fetch;
+    return urls;
+  }
+
+  it('keeps the query string embedded in path', async () => {
+    const urls = stubUpstream();
+    const req: MockReq = { method: 'GET', query: { path: '/repos/o/r/releases?per_page=20&page=2' }, headers: {} };
+    await handler(req as never, createMockRes() as never);
+    expect(urls).toEqual(['https://api.github.com/repos/o/r/releases?per_page=20&page=2']);
+  });
+
+  it.each([
+    ['GET', '/repos/../user'],
+    ['GET', '/repos/%2e%2e/user/repos'],
+    ['GET', '/repos/..%2fuser'],
+    ['GET', '/graphql'],
+    ['POST', '/repos/o/r/issues'],
+    ['POST', '/graphql/../user/repos'],
+  ])('rejects %s %s without calling GitHub', async (method, path) => {
+    const urls = stubUpstream();
+    const req: MockReq = { method, query: { path }, body: { path }, headers: {} };
+    const res = createMockRes();
+    await handler(req as never, res as never);
+    expect(res.statusCode).toBe(400);
+    expect(urls).toEqual([]);
+  });
 });

@@ -8,9 +8,9 @@ import {
   buildContextText,
 } from '../../lib/rag/llm/index.js';
 import { authenticateRequest, checkRateLimit } from '../../lib/rag/auth/index.js';
+import { checkRepoAccess } from '../../lib/rag/auth/repo-access.js';
 import {
   countRepoChunks,
-  normalizeRepo,
   setStreamSessionSnapshot,
   setStreamSessionProgress,
   deleteStreamSession,
@@ -119,11 +119,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: 'Invalid repo format. Use owner/name.' });
   }
 
-  const repo = normalizeRepo(rawRepo);
-
   if (question.length > 500) {
     return res.status(400).json({ error: 'Question too long (max 500 characters)' });
   }
+
+  // The index is shared across users, so authorize before touching it (or the quota).
+  const access = await checkRepoAccess(rawRepo, token);
+  if (!access.allowed) {
+    return res.status(access.status).json({ error: access.error });
+  }
+  const { repo, indexKey } = access;
 
   try {
     // --- Rate limit ---
@@ -235,7 +240,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // Fast-fail for repos that have not been indexed yet.
-    const chunkCount = await countRepoChunks(repo);
+    const chunkCount = await countRepoChunks(indexKey);
     if (chunkCount === 0) {
       // If analytics data was fetched, let LLM format it even without RAG context
       if (analyticsContext) {
@@ -253,7 +258,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // 2. First-pass retrieval
     const t0 = Date.now();
-    const firstPass = await hybridSearch(question, repo, 8, typeFilter, category);
+    const firstPass = await hybridSearch(question, indexKey, 8, typeFilter, category);
     const firstPassMs = Date.now() - t0;
 
     if (firstPass.length === 0) {
@@ -280,7 +285,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     } else {
       const t2 = Date.now();
       const rewritePasses = await Promise.all(
-        rewriteResult.candidates.map((c) => hybridSearch(c.query, repo, 8, typeFilter, category)),
+        rewriteResult.candidates.map((c) => hybridSearch(c.query, indexKey, 8, typeFilter, category)),
       );
       rewriteSearchMs = Date.now() - t2;
 
@@ -406,6 +411,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         requestId,
         login: auth.login!,
         repo,
+        indexKey,
         question,
         createdAt: Date.now(),
         contextText,

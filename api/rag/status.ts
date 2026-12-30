@@ -1,5 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { countRepoChunks, normalizeRepo } from '../../lib/rag/storage/index.js';
+import { authenticateRequest } from '../../lib/rag/auth/index.js';
+import { checkRepoAccess } from '../../lib/rag/auth/repo-access.js';
+import { countRepoChunks } from '../../lib/rag/storage/index.js';
 
 function parseIfNoneMatch(headerValue: string | undefined): Set<string> {
   if (!headerValue) return new Set();
@@ -26,15 +28,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: 'Invalid repo format. Use owner/name.' });
   }
 
-  const repo = normalizeRepo(rawRepo);
+  // Responses depend on who is asking, so they must never be shared by a CDN.
+  res.setHeader('Cache-Control', 'private, no-store');
+
+  const auth = await authenticateRequest(req, res);
+  if (!auth.authenticated || !auth.token) {
+    return res.status(401).json({ error: auth.error ?? 'Authentication required. Please sign in with GitHub.' });
+  }
+
+  const access = await checkRepoAccess(rawRepo, auth.token);
+  if (!access.allowed) {
+    return res.status(access.status).json({ error: access.error });
+  }
+  const { indexKey } = access;
 
   try {
-    const chunkCount = await countRepoChunks(repo);
-    const etag = `"status-${repo.toLowerCase()}-${chunkCount}"`;
+    const chunkCount = await countRepoChunks(indexKey);
+    const etag = `"status-${indexKey}-${chunkCount}"`;
     const ifNoneMatchValues = parseIfNoneMatch(req.headers['if-none-match']);
 
     res.setHeader('ETag', etag);
-    res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=30, stale-while-revalidate=60');
 
     if (ifNoneMatchValues.has('*') || ifNoneMatchValues.has(etag) || ifNoneMatchValues.has(`W/${etag}`)) {
       return res.status(304).end();
