@@ -2,6 +2,7 @@ import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 import type { StreamStatus } from '../hooks/useAskRepo';
 import { diffWords } from 'diff';
 import Prism from 'prismjs';
+import { Check, Copy } from 'lucide-react';
 import 'prismjs/components/prism-javascript';
 import 'prismjs/components/prism-typescript';
 import 'prismjs/components/prism-jsx';
@@ -9,7 +10,6 @@ import 'prismjs/components/prism-tsx';
 import 'prismjs/components/prism-json';
 import 'prismjs/components/prism-markdown';
 import 'prismjs/components/prism-bash';
-import 'prismjs/themes/prism-tomorrow.css';
 import { parseMarkdown, renderMarkdownInline } from '../../../utils/markdown-parser';
 import type { MarkdownBlock } from '../../../utils/markdown-parser';
 
@@ -29,9 +29,9 @@ interface AnswerCardProps {
 function renderDiffNodes(parts: Array<{ added?: boolean; removed?: boolean; value: string }>) {
   return parts.map((part, idx) => {
     const className = part.added
-      ? 'text-accent-green'
+      ? 'text-accent'
       : part.removed
-      ? 'text-accent-red line-through'
+      ? 'text-danger line-through'
       : '';
 
     return (
@@ -149,21 +149,18 @@ export default function AnswerCard({
 
   if (isLoading && !answer) {
     return (
-      <div className="rounded-xl border border-border-default bg-bg-surface p-6">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="h-5 w-5 rounded-full border-2 border-accent-teal border-t-transparent animate-spin" />
-          <span className="text-sm text-text-muted">
-            {streamStatus === 'connecting'
-              ? 'Connecting…'
-              : streamStatus === 'reconnecting'
-              ? 'Reconnecting…'
-              : 'Thinking...'}
-          </span>
-        </div>
-        <div className="space-y-3 animate-pulse">
-          <div className="h-4 bg-bg-elevated rounded w-full" />
-          <div className="h-4 bg-bg-elevated rounded w-5/6" />
-          <div className="h-4 bg-bg-elevated rounded w-4/6" />
+      <div className="panel p-5">
+        <p className="mb-4 text-sm text-text-muted" role="status">
+          {streamStatus === 'connecting'
+            ? 'Connecting'
+            : streamStatus === 'reconnecting'
+            ? 'Reconnecting'
+            : 'Reading the sources'}
+        </p>
+        <div className="animate-pulse space-y-3">
+          <div className="h-3 w-full rounded-sm bg-bg-elevated" />
+          <div className="h-3 w-5/6 rounded-sm bg-bg-elevated" />
+          <div className="h-3 w-4/6 rounded-sm bg-bg-elevated" />
         </div>
       </div>
     );
@@ -171,90 +168,49 @@ export default function AnswerCard({
 
   if (streamStatus === 'cancelled') {
     return (
-      <div className="rounded-xl border border-accent-amber/30 bg-accent-amber/5 p-6">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-medium text-accent-amber">Stream cancelled</h3>
-          <span className="text-xs text-text-muted">{answer.length} chars received</span>
+      <div className="panel p-5">
+        <div className="mb-3 flex items-center gap-2">
+          <span className="square bg-warning" />
+          <h3 className="text-base font-medium text-text-primary">Answer stopped</h3>
+          <span className="ml-auto text-[13px] text-text-muted tabular-nums">
+            {answer.length.toLocaleString('en-US')} characters received
+          </span>
         </div>
-        <div className="text-text-primary text-sm leading-relaxed mb-4 max-h-64 overflow-y-auto">
-          {answer || '(No content received)'}
+        <div className="max-h-64 overflow-y-auto text-sm leading-6 break-words text-text-secondary">
+          {answer ? renderBlocks(blocks) : 'Nothing had arrived yet'}
         </div>
         {onRetry && (
-          <button
-            onClick={onRetry}
-            className="text-xs text-accent-amber hover:text-accent-amber/80 transition-colors underline"
-          >
-            Retry
+          <button onClick={onRetry} className="btn btn-secondary mt-4">
+            Try again
           </button>
         )}
       </div>
     );
   }
 
-
   return (
-    <div className="rounded-xl border border-border-default bg-bg-surface p-6">
-      <div className="flex items-center justify-between mb-3">
-        <h3 className="text-sm font-medium text-text-muted uppercase tracking-wider">Answer</h3>
-        <div className="flex items-center gap-2">
+    <div className="panel p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h3 className="flex h-8 items-center gap-2 text-base font-medium text-text-primary">
+          Answer
           {isStreaming && (
-            <div className="flex items-center gap-1">
-              <div className="h-1.5 w-1.5 bg-accent-teal rounded-full animate-pulse" />
-              <span className="text-xs text-text-muted">streaming</span>
-            </div>
+            <span className="flex items-center gap-2 text-[13px] font-normal text-text-muted" role="status">
+              <span className="square animate-pulse bg-accent" />
+              Writing
+            </span>
           )}
-
+        </h3>
+        <div className="-mx-2 flex flex-wrap items-center">
           {answer && (
             <>
-              <button
-                onClick={downloadMarkdown}
-                className="text-xs text-text-muted hover:text-accent-teal transition-colors px-2 py-0.5 rounded hover:bg-accent-teal/10"
-              >
-                Download
-              </button>
-              {onShare && (
-                <button
-                  onClick={onShare}
-                  className="text-xs text-text-muted hover:text-accent-teal transition-colors px-2 py-0.5 rounded hover:bg-accent-teal/10"
-                >
-                  Share
-                </button>
-              )}
-              {onEdit && !isStreaming && (
-                <button
-                  onClick={startEditing}
-                  className="text-xs text-text-muted hover:text-accent-teal transition-colors px-2 py-0.5 rounded hover:bg-accent-teal/10"
-                >
-                  Edit
-                </button>
-              )}
-              {!isStreaming && onThumbsUp && (
-                <button
-                  onClick={onThumbsUp}
-                  className="text-xs text-text-muted hover:text-accent-green transition-colors px-2 py-0.5 rounded hover:bg-accent-green/10"
-                >
-                  Helpful
-                </button>
-              )}
-              {!isStreaming && onThumbsDown && (
-                <button
-                  onClick={onThumbsDown}
-                  className="text-xs text-text-muted hover:text-accent-red transition-colors px-2 py-0.5 rounded hover:bg-accent-red/10"
-                >
-                  Not Helpful
-                </button>
-              )}
+              <button onClick={downloadMarkdown} className="btn-quiet">Download</button>
+              {onShare && <button onClick={onShare} className="btn-quiet">Share</button>}
+              {onEdit && !isStreaming && <button onClick={startEditing} className="btn-quiet">Edit</button>}
+              {!isStreaming && onThumbsUp && <button onClick={onThumbsUp} className="btn-quiet">Helpful</button>}
+              {!isStreaming && onThumbsDown && <button onClick={onThumbsDown} className="btn-quiet">Not helpful</button>}
             </>
           )}
-
-          {onCancel && isStreaming && (
-            <button
-              onClick={onCancel}
-              className="text-xs text-text-muted hover:text-accent-red transition-colors px-2 py-0.5 rounded hover:bg-accent-red/10"
-            >
-              Stop
-            </button>
-          )}
+          {onCancel && isStreaming && <button onClick={onCancel} className="btn-quiet">Stop</button>}
         </div>
       </div>
 
@@ -263,18 +219,19 @@ export default function AnswerCard({
           <textarea
             value={editedText}
             onChange={(e) => setEditedText(e.target.value)}
-            className="w-full min-h-[160px] rounded-lg border border-border-default bg-bg-surface p-3 text-sm text-text-primary resize-none"
+            aria-label="Answer text"
+            className="min-h-40 w-full resize-y rounded-lg border border-border-strong bg-bg-primary p-3 text-sm leading-6 text-text-primary outline-none focus:border-accent"
           />
           <div className="flex gap-2">
             <button
               onClick={saveEditing}
-              className="rounded-lg bg-accent-teal px-4 py-2 text-sm font-medium text-white hover:bg-accent-teal/90"
+              className="btn btn-primary"
             >
               Save
             </button>
             <button
               onClick={cancelEditing}
-              className="rounded-lg border border-border-default bg-bg-surface px-4 py-2 text-sm font-medium text-text-muted hover:bg-bg-elevated"
+              className="btn btn-secondary"
             >
               Cancel
             </button>
@@ -283,21 +240,21 @@ export default function AnswerCard({
       )}
 
       {diffNodes && (
-        <div className="mb-4 rounded-lg border border-border-default bg-bg-surface p-4 text-xs leading-relaxed">
-          <div className="text-text-muted mb-2">Changes since last attempt:</div>
+        <div className="mb-4 rounded-lg border border-border-default p-4 text-[13px] leading-5">
+          <div className="text-text-muted mb-2">Changes since the last attempt</div>
           <div className="whitespace-pre-wrap break-words">{diffNodes}</div>
         </div>
       )}
       {!diffNodes && previousAnswer && previousAnswer !== answer && (
-        <div className="mb-4 rounded-lg border border-border-default bg-bg-surface p-4 text-xs leading-relaxed">
-          <div className="text-text-muted">Diff suppressed for large answers to keep the UI responsive.</div>
+        <div className="mb-4 rounded-lg border border-border-default p-4 text-[13px] leading-5">
+          <div className="text-text-muted">This answer is too long to compare with the last one</div>
         </div>
       )}
 
-      <div className="space-y-2 text-text-primary text-sm leading-relaxed">
+      <div className="text-[15px] leading-6 break-words text-text-primary">
         {renderBlocks(blocks)}
         {isStreaming && (
-          <span className="inline-block w-2 h-4 bg-accent-teal animate-pulse rounded-sm ml-0.5 align-text-bottom" />
+          <span className="square ml-1 animate-pulse bg-accent" />
         )}
       </div>
     </div>
@@ -312,7 +269,7 @@ function renderBlocks(blocks: MarkdownBlock[]): React.ReactNode[] {
         const tag = headingTags[Math.max(0, Math.min(5, block.level - 1))];
         return React.createElement(
           tag,
-          { key: idx, className: 'mt-6 mb-3 text-base font-semibold text-text-primary' },
+          { key: idx, className: 'mt-6 mb-2 text-base font-medium text-text-primary first:mt-0' },
           renderMarkdownInline(block.content),
         );
       }
@@ -328,7 +285,7 @@ function renderBlocks(blocks: MarkdownBlock[]): React.ReactNode[] {
         return (
           <div
             key={idx}
-            className="rounded-lg border-l-4 border-accent-teal/60 bg-accent-teal/10 px-4 py-3 my-3 text-sm text-text-primary"
+            className="my-4 border-l-2 border-border-strong pl-4 text-text-secondary"
           >
             {renderMarkdownInline(block.content)}
           </div>
@@ -351,7 +308,7 @@ function renderBlocks(blocks: MarkdownBlock[]): React.ReactNode[] {
                   {block.headers.map((header, hIdx) => (
                     <th
                       key={hIdx}
-                      className="border border-border-default bg-bg-surface px-3 py-2 text-left font-semibold"
+                      className="border-b border-border-strong py-2 pr-6 text-left font-medium text-text-secondary"
                     >
                       {renderMarkdownInline(header)}
                     </th>
@@ -360,9 +317,9 @@ function renderBlocks(blocks: MarkdownBlock[]): React.ReactNode[] {
               </thead>
               <tbody>
                 {block.rows.map((row, rIdx) => (
-                  <tr key={rIdx} className={rIdx % 2 === 0 ? 'bg-bg-surface/50' : ''}>
+                  <tr key={rIdx}>
                     {row.map((cell, cIdx) => (
-                      <td key={cIdx} className="border border-border-default px-3 py-2">
+                      <td key={cIdx} className="border-b border-border-default py-2 pr-6 align-top">
                         {renderBlocks(parseMarkdown(cell))}
                       </td>
                     ))}
@@ -383,13 +340,13 @@ function renderList(list: Extract<MarkdownBlock, { type: 'list' }>): React.React
 
   const renderItem = (item: { content: string; blocks?: MarkdownBlock[] }, idx: number) => (
     <li key={idx} className="mb-1">
-      <div className="inline-flex gap-1">{renderMarkdownInline(item.content)}</div>
-      {item.blocks && <div className="ml-5 mt-1">{renderBlocks(item.blocks)}</div>}
+      {renderMarkdownInline(item.content)}
+      {item.blocks && <div className="mt-1">{renderBlocks(item.blocks)}</div>}
     </li>
   );
 
   return (
-    <Component className={list.ordered ? 'list-decimal list-inside' : 'list-disc list-inside'}>
+    <Component className={`pl-5 marker:text-text-muted ${list.ordered ? 'list-decimal' : 'list-disc'}`}>
       {list.items.map(renderItem)}
     </Component>
   );
@@ -416,31 +373,22 @@ function CodeBlock({ code, lang }: { code: string; lang?: string }) {
   }, [code]);
 
   return (
-    <div className="relative group rounded-lg bg-bg-elevated border border-border-default overflow-hidden my-3">
-      <div className="flex items-center justify-between px-4 py-2 border-b border-border-default bg-bg-base/50">
-        <span className="text-xs text-text-muted">{lang || 'code'}</span>
+    <div className="my-4 overflow-hidden rounded-lg border border-border-default bg-bg-primary">
+      <div className="flex items-center justify-between border-b border-border-default py-1 pr-2 pl-4">
+        <span className="font-mono text-xs text-text-muted">{lang || 'code'}</span>
         <button
           onClick={handleCopy}
-          className="text-xs text-text-muted hover:text-text-primary transition-colors flex items-center gap-1"
+          className="btn-quiet"
         >
           {copied ? (
-            <>
-              <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
-              </svg>
-              Copied
-            </>
+            <Check className="size-4" strokeWidth={1.5} aria-hidden="true" />
           ) : (
-            <>
-              <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9.75a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" />
-              </svg>
-              Copy
-            </>
+            <Copy className="size-4" strokeWidth={1.5} aria-hidden="true" />
           )}
+          {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
-      <pre className="px-4 py-3 overflow-x-auto text-xs leading-5">
+      <pre className="overflow-x-auto px-4 py-3 font-mono text-[13px] leading-5">
         <code
           className={`language-${prismLang}`}
           dangerouslySetInnerHTML={{ __html: highlighted }}

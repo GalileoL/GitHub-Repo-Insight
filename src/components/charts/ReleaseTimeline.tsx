@@ -75,14 +75,13 @@ export default function ReleaseTimeline({
 
   return (
     <ChartContainer loading={loading} error={error} isEmpty={data?.length === 0} emptyMessage="No releases found" height="h-auto" skeletonVariant="list">
-      <div ref={parentRef} className="relative max-h-96 overflow-y-auto pr-2">
-        <div className="absolute left-[19px] top-0 bottom-0 w-px bg-border-default" />
-        <div
-          style={{ height: virtualizer.getTotalSize(), position: 'relative' }}
-        >
+      <div ref={parentRef} className="relative -mr-2 max-h-80 overflow-y-auto pr-2">
+        <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
           {virtualizer.getVirtualItems().map((virtualItem) => {
             const release = data![virtualItem.index];
             const isFirst = virtualItem.index === 0;
+            const isLast = virtualItem.index === data!.length - 1;
+            const status = release.prerelease ? 'Pre-release' : isFirst ? 'Latest' : null;
             return (
               <div
                 key={release.tag}
@@ -96,58 +95,41 @@ export default function ReleaseTimeline({
                   transform: `translateY(${virtualItem.start}px)`,
                 }}
               >
-                <div className="flex items-start gap-4 py-3 group">
-                  <div
-                    className={`relative z-10 mt-1 h-[10px] w-[10px] rounded-full border-2 flex-shrink-0
-                      ${release.prerelease
-                        ? 'border-accent-yellow bg-bg-surface'
-                        : isFirst
-                          ? 'border-accent-green bg-accent-green'
-                          : 'border-accent-blue bg-bg-surface'
-                      }`}
+                <div className="relative pb-5 pl-6">
+                  {/* The line runs through the centre of the squares: 8px wide, so 3.5px in. */}
+                  {!isLast && <span className="absolute top-3 -bottom-1.5 left-[3.5px] w-px bg-border-default" />}
+                  <span
+                    className={`square absolute top-1.5 left-0 ${
+                      isFirst && !release.prerelease ? 'bg-accent' : 'bg-(--chart-neutral)'
+                    }`}
                   />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <a
-                        href={release.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-mono text-sm font-medium text-accent-blue hover:underline"
-                      >
-                        {release.tag}
-                      </a>
-                      {release.prerelease && (
-                        <span className="rounded-full bg-accent-yellow/10 border border-accent-yellow/20 px-2 py-0.5 text-xs text-accent-yellow">
-                          pre-release
-                        </span>
-                      )}
-                      {isFirst && !release.prerelease && (
-                        <span className="rounded-full bg-accent-green/10 border border-accent-green/20 px-2 py-0.5 text-xs text-accent-green">
-                          latest
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <span className="text-xs text-text-muted">{release.date}</span>
-                      {release.name !== release.tag && (
-                        <span className="text-xs text-text-secondary truncate">{release.name}</span>
-                      )}
-                    </div>
-                    {release.body && (
-                      <p className="text-xs text-text-muted mt-1 line-clamp-2">
-                        {truncateCodePoints(stripMarkdown(release.body), 160)}
-                      </p>
-                    )}
+                  <div className="flex items-baseline gap-2">
+                    <a
+                      href={release.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-w-0 font-mono text-[13px] [overflow-wrap:anywhere] leading-5 font-medium text-text-primary hover:underline"
+                    >
+                      {release.tag}
+                    </a>
+                    {status && <span className="shrink-0 text-xs text-text-secondary">{status}</span>}
+                    <span className="ml-auto shrink-0 text-xs text-text-muted tabular-nums">{release.date}</span>
                   </div>
+                  {release.name !== release.tag && (
+                    <p className="mt-1 truncate text-[13px] leading-5 text-text-secondary">{release.name}</p>
+                  )}
+                  {release.body && (
+                    <p className="mt-1 line-clamp-2 text-xs leading-4 break-words text-text-muted">
+                      {truncateCodePoints(stripMarkdown(release.body), 160)}
+                    </p>
+                  )}
                 </div>
               </div>
             );
           })}
         </div>
         {isFetchingNextPage && (
-          <div className="flex justify-center py-3">
-            <div className="h-4 w-4 animate-spin rounded-full border-2 border-accent-blue border-t-transparent" />
-          </div>
+          <p className="py-3 text-center text-xs text-text-muted" role="status">Loading older releases</p>
         )}
       </div>
     </ChartContainer>

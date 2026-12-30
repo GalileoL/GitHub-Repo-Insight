@@ -1,4 +1,5 @@
 import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc';
 import type {
   GitHubLanguages,
   GitHubContributor,
@@ -6,6 +7,9 @@ import type {
   GitHubIssue,
   GitHubRelease,
 } from '../types/github';
+
+// GitHub counts commits by UTC day; reading its weeks in local time shifts them west of UTC.
+dayjs.extend(utc);
 
 export interface LanguageChartData {
   name: string;
@@ -69,7 +73,7 @@ const LANGUAGE_COLORS: Record<string, string> = {
   Other: '#8b949e',
 };
 
-function getLanguageColor(language: string): string {
+export function getLanguageColor(language: string): string {
   return LANGUAGE_COLORS[language] || LANGUAGE_COLORS['Other'];
 }
 
@@ -113,7 +117,7 @@ export function transformContributors(data: GitHubContributor[]): ContributorCha
 export function transformCommitActivity(data: GitHubCommitActivity[]): CommitTrendData[] {
   if (!Array.isArray(data)) return [];
   return data.map((week) => ({
-    week: dayjs.unix(week.week).format('MMM DD'),
+    week: dayjs.unix(week.week).utc().format('MMM DD'),
     commits: week.total,
   }));
 }
@@ -171,7 +175,7 @@ export function transformCommitHeatmap(data: GitHubCommitActivity[]): HeatmapDat
   const result: HeatmapData[] = [];
 
   data.forEach((week) => {
-    const startDate = dayjs.unix(week.week);
+    const startDate = dayjs.unix(week.week).utc();
     week.days.forEach((count, dayIndex) => {
       result.push({
         date: startDate.add(dayIndex, 'day').format('YYYY-MM-DD'),

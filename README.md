@@ -19,8 +19,8 @@ Below are sample screenshots of the main dashboard and the Ask Repo AI view:
 
 - **Repository Search** — Enter `owner/repo` or paste a GitHub URL to explore any public repository
 - **Repository Overview** — Stars, forks, watchers, open issues, license, and metadata at a glance
-- **Language Distribution** — Donut chart showing code breakdown by language
-- **Top Contributors** — Horizontal bar chart of the most active contributors
+- **Language Distribution** — Share of code by language, as one stacked bar and a list
+- **Top Contributors** — Ranked list of the most active contributors
 - **Commit Trend** — Weekly commit activity over the past year as an area chart
 - **Issues & PRs** — Monthly creation trend for issues and pull requests
 - **Release Timeline** — Scrollable vertical timeline of the latest releases
@@ -39,7 +39,7 @@ Below are sample screenshots of the main dashboard and the Ask Repo AI view:
 - **Cited Answers** — AI answers include clickable source citations linking back to GitHub
 - **Q&A History** — Locally cached question history with instant recall (no re-query)
 - **Recent Search** — Locally stored search history for quick re-access
-- **Light / Dark / System Theme** — GitHub-inspired color palette with automatic system detection
+- **Light / Dark / System Theme** — Graphite neutrals with contribution green as the only accent, and automatic system detection
 
 ## Tech Stack
 
@@ -47,7 +47,7 @@ Below are sample screenshots of the main dashboard and the Ask Repo AI view:
 |----------|------------|
 | Framework | React 19, TypeScript 5.9 |
 | Build Tool | Vite 7 |
-| Styling | TailwindCSS 4 |
+| Styling | TailwindCSS 4, Geist / Geist Mono (self-hosted), lucide icons |
 | Routing | React Router 7 |
 | Server State | TanStack Query 5 |
 | Client State | Zustand 5 |
@@ -157,14 +157,14 @@ src/
 ├── api/            # Same-origin GitHub API client (server proxy + ETag-backed GET caching)
 ├── assets/         # Static assets
 ├── components/
-│   ├── charts/     # ECharts-based visualization components (lazy-loaded)
+│   ├── charts/     # Trend charts (ECharts), lists and the commit calendar (lazy-loaded)
 │   ├── common/     # Reusable UI primitives (SearchBar, StatCard, etc.)
 │   └── repo/       # Repository-specific components (RepoOverview)
 ├── constants/      # App constants and example repo list
 ├── hooks/          # TanStack Query hooks with built-in data transformation
 ├── layouts/        # Page layout shells (MainLayout)
 ├── pages/          # Route-level page components
-├── router/         # React Router configuration with lazy loading
+├── router/         # React Router configuration with lazy loading, 404 and error pages
 ├── store/          # Zustand auth store (runtime state; no token persistence)
 ├── types/          # TypeScript interfaces for GitHub API responses
 ├── utils/          # Transformers, validators, dayjs config, ECharts theme

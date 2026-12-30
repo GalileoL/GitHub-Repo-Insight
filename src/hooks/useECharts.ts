@@ -1,23 +1,17 @@
 import { useRef, useEffect, useCallback } from 'react';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
-import { PieChart, BarChart, LineChart } from 'echarts/charts';
+import { LineChart } from 'echarts/charts';
 import {
-  TitleComponent,
   TooltipComponent,
-  LegendComponent,
   GridComponent,
 } from 'echarts/components';
 import type { EChartsOption } from 'echarts';
 
 echarts.use([
   CanvasRenderer,
-  PieChart,
-  BarChart,
   LineChart,
-  TitleComponent,
   TooltipComponent,
-  LegendComponent,
   GridComponent,
 ]);
 

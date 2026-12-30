@@ -1,7 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ArrowUpRight } from 'lucide-react';
 import { SearchBar } from '../components/common/SearchBar';
+import { ContributionGrid } from '../components/charts/ContributionGrid';
 import { EXAMPLE_REPOS } from '../constants';
+import { REACT_ACTIVITY, REACT_ACTIVITY_TOTAL } from '../constants/react-activity';
 
 function getStoredHistory(): string[] {
   try { return JSON.parse(localStorage.getItem('repo-history') || '[]'); }
@@ -10,6 +13,7 @@ function getStoredHistory(): string[] {
 
 export default function HomePage() {
   const [history, setHistory] = useState<string[]>(getStoredHistory);
+  const total = useMemo(() => REACT_ACTIVITY_TOTAL.toLocaleString('en-US'), []);
 
   const clearHistory = () => {
     localStorage.removeItem('repo-history');
@@ -17,79 +21,75 @@ export default function HomePage() {
   };
 
   return (
-    <div className="flex flex-col items-center px-4 pt-20 pb-16">
-      {/* Hero */}
-      <div className="relative mb-12 text-center">
-        <div className="absolute -top-20 left-1/2 -translate-x-1/2 h-64 w-64 rounded-full bg-accent-blue/10 blur-3xl" />
-        <div className="relative">
-          <h1 className="text-5xl font-bold tracking-tight text-text-primary sm:text-6xl">
-            GitHub Repo{' '}
-            <span className="bg-gradient-to-r from-accent-blue to-accent-teal bg-clip-text text-transparent">
-              Insight
-            </span>
-          </h1>
-          <p className="mt-4 text-lg text-text-secondary max-w-xl mx-auto">
-            Explore any GitHub repository with detailed analytics, charts, and insights.
-          </p>
+    <div className="mx-auto max-w-7xl px-4 pt-12 pb-16 sm:px-6 sm:pt-20 lg:px-8">
+      <div className="max-w-2xl">
+        <h1 className="text-4xl leading-[1.08] font-medium tracking-[-0.02em] text-balance text-text-primary sm:text-[56px] sm:leading-[1.05] sm:tracking-[-0.03em]">
+          Read a repository by its history
+        </h1>
+        <p className="mt-5 max-w-xl text-lg leading-7 text-pretty text-text-secondary">
+          See who builds it, how often it changes and what shipped, then ask questions answered from its own code, issues and pull requests
+        </p>
+        <div className="mt-8 max-w-xl">
+          <SearchBar />
         </div>
       </div>
 
-      {/* Search */}
-      <div className="w-full max-w-2xl mb-16">
-        <SearchBar size="large" />
-      </div>
-
-      {/* Example Repos */}
-      <div className="w-full max-w-4xl mb-12">
-        <h2 className="text-sm font-medium text-text-muted uppercase tracking-wider mb-4">Popular Repositories</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {EXAMPLE_REPOS.map(({ owner, repo, description }) => (
-            <Link
-              key={`${owner}/${repo}`}
-              to={`/repo/${owner}/${repo}`}
-              className="group rounded-xl border border-border-default bg-bg-surface p-4 hover:border-accent-blue/30 hover:shadow-lg hover:shadow-accent-blue/5 transition-all"
-            >
-              <div className="flex items-center gap-2 mb-2">
-                <div className="h-6 w-6 rounded-full bg-bg-elevated flex items-center justify-center">
-                  <svg className="h-3.5 w-3.5 text-text-muted" fill="currentColor" viewBox="0 0 16 16">
-                    <path d="M2 2.5A2.5 2.5 0 014.5 0h8.75a.75.75 0 01.75.75v12.5a.75.75 0 01-.75.75h-2.5a.75.75 0 110-1.5h1.75v-2h-8a1 1 0 00-.714 1.7.75.75 0 01-1.072 1.05A2.495 2.495 0 012 11.5v-9z" />
-                  </svg>
-                </div>
-                <span className="text-sm font-medium text-accent-blue group-hover:underline">
-                  {owner}/{repo}
-                </span>
-              </div>
-              <p className="text-xs text-text-secondary line-clamp-2">{description}</p>
+      <section className="panel mt-12 p-5 sm:mt-16 sm:p-6">
+        <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+          <h2 className="text-base font-medium text-text-primary">
+            <Link to="/repo/facebook/react" className="inline-flex items-center gap-1 hover:underline">
+              facebook/react
+              <ArrowUpRight className="size-4 text-text-muted" strokeWidth={1.5} aria-hidden="true" />
             </Link>
-          ))}
+          </h2>
+          <p className="text-[13px] leading-5 text-text-muted tabular-nums">{total} commits, January to December 2026</p>
         </div>
-      </div>
+        <ContributionGrid data={REACT_ACTIVITY} label={`Calendar of ${total} commits to facebook/react in 2026`} />
+      </section>
 
-      {/* Recent History */}
-      {history.length > 0 && (
-        <div className="w-full max-w-4xl">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-sm font-medium text-text-muted uppercase tracking-wider">Recent Searches</h2>
-            <button
-              onClick={clearHistory}
-              className="text-xs text-text-muted hover:text-accent-red transition-colors"
-            >
-              Clear
-            </button>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {history.map((item) => (
-              <Link
-                key={item}
-                to={`/repo/${item}`}
-                className="rounded-lg border border-border-default bg-bg-surface px-3 py-1.5 text-sm text-text-secondary hover:text-accent-blue hover:border-accent-blue/30 transition-colors"
-              >
-                {item}
-              </Link>
+      <div className="mt-12 flex flex-col gap-12 lg:flex-row lg:gap-16">
+        <section className="min-w-0 flex-1">
+          <h2 className="mb-2 text-base font-medium text-text-primary">Popular repositories</h2>
+          <ul className="divide-y divide-border-default">
+            {EXAMPLE_REPOS.map(({ owner, repo, description }) => (
+              <li key={`${owner}/${repo}`}>
+                <Link
+                  to={`/repo/${owner}/${repo}`}
+                  className="group flex flex-col gap-1 py-3 text-sm sm:flex-row sm:items-baseline sm:gap-6"
+                >
+                  <span className="shrink-0 font-medium text-text-primary group-hover:underline sm:w-52">
+                    {owner}/{repo}
+                  </span>
+                  <span className="min-w-0 text-text-secondary">{description}</span>
+                </Link>
+              </li>
             ))}
-          </div>
-        </div>
-      )}
+          </ul>
+        </section>
+
+        {history.length > 0 && (
+          <section className="lg:w-72">
+            <div className="mb-2 flex h-6 items-center justify-between">
+              <h2 className="text-base font-medium text-text-primary">Recent searches</h2>
+              <button onClick={clearHistory} className="btn-quiet -mr-2">
+                Clear
+              </button>
+            </div>
+            <ul className="divide-y divide-border-default">
+              {history.map((item) => (
+                <li key={item}>
+                  <Link
+                    to={`/repo/${item}`}
+                    className="block truncate py-3 text-sm text-text-secondary transition-colors hover:text-text-primary hover:underline"
+                  >
+                    {item}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
     </div>
   );
 }

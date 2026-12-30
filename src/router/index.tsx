@@ -1,22 +1,21 @@
-import { createBrowserRouter } from 'react-router-dom';
+import { createBrowserRouter, type RouteObject } from 'react-router-dom';
 import { lazy, Suspense } from 'react';
 import MainLayout from '../layouts/MainLayout';
+import RouteErrorPage from '../pages/RouteErrorPage';
 
 const HomePage = lazy(() => import('../pages/HomePage'));
 const DashboardPage = lazy(() => import('../pages/DashboardPage'));
 const AnalyzePage = lazy(() => import('../pages/AnalyzePage'));
 const AuthCallback = lazy(() => import('../pages/AuthCallback'));
 const SharePage = lazy(() => import('../pages/SharePage'));
+const NotFoundPage = lazy(() => import('../pages/NotFoundPage'));
 
-const fallback = (
-  <div className="flex items-center justify-center h-screen bg-bg-primary">
-    <div className="h-10 w-10 rounded-full border-2 border-border-default border-t-accent-blue animate-spin" />
-  </div>
-);
+const fallback = <div className="min-h-[60vh]" role="status" aria-label="Loading" />;
 
-export const router = createBrowserRouter([
+export const routes: RouteObject[] = [
   {
     element: <MainLayout />,
+    errorElement: <RouteErrorPage />,
     children: [
       {
         path: '/',
@@ -38,6 +37,12 @@ export const router = createBrowserRouter([
         path: '/share/:id',
         element: <Suspense fallback={fallback}><SharePage /></Suspense>,
       },
+      {
+        path: '*',
+        element: <Suspense fallback={fallback}><NotFoundPage /></Suspense>,
+      },
     ],
   },
-]);
+];
+
+export const router = createBrowserRouter(routes);

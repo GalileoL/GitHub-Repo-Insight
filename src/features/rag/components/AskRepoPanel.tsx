@@ -98,28 +98,37 @@ function AskRepoPanelContent({ owner, repo }: AskRepoPanelProps) {
     }
   };
 
+  const header = (
+    <header>
+      <h1 className="text-[28px] leading-9 font-medium text-text-primary">Ask Repo</h1>
+      <p className="mt-1 text-[15px] leading-6 text-text-secondary">
+        Answers about <span className="break-words text-text-primary">{fullRepo}</span> drawn from its README, code, issues, pull requests, releases and commits
+      </p>
+    </header>
+  );
+
   // Loading state for initial status check
   if (status.isLoading) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <div className="h-8 w-8 rounded-full border-2 border-border-default border-t-accent-teal animate-spin" />
+      <div className="space-y-8">
+        {header}
+        <p className="text-sm text-text-muted" role="status">Checking the index</p>
       </div>
     );
   }
 
   if (status.isError) {
     return (
-      <div className="rounded-xl border border-accent-red/30 bg-accent-red/5 p-6 text-center">
-        <h3 className="text-base font-medium text-accent-red mb-2">Failed to load Ask Repo status</h3>
-        <p className="text-sm text-text-muted mb-4">
-          {status.error instanceof Error ? status.error.message : 'Please try again.'}
-        </p>
-        <button
-          onClick={() => status.refetch()}
-          className="inline-flex items-center gap-2 rounded-lg bg-accent-teal px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-teal/90"
+      <div className="space-y-8">
+        {header}
+        <Notice
+          title="The index status could not be loaded"
+          body={status.error instanceof Error ? status.error.message : 'Try again in a moment'}
         >
-          Retry
-        </button>
+          <button onClick={() => status.refetch()} className="btn btn-secondary">
+            Try again
+          </button>
+        </Notice>
       </div>
     );
   }
@@ -130,201 +139,112 @@ function AskRepoPanelContent({ owner, repo }: AskRepoPanelProps) {
     const oauthUrl = `/api/auth/start?returnTo=${returnTo}`;
 
     return (
-      <div className="space-y-6">
-        {/* Header */}
-        <div className="flex items-center gap-3 mb-2">
-          <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-accent-teal/10">
-            <svg className="h-5 w-5 text-accent-teal" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.455 2.456L21.75 6l-1.036.259a3.375 3.375 0 00-2.455 2.456z" />
-            </svg>
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold text-text-primary">Ask Repo</h2>
-            <p className="text-sm text-text-muted">AI-powered repository Q&A</p>
-          </div>
-        </div>
-
-        {/* Login prompt */}
-        <div className="rounded-xl border border-border-default bg-bg-surface p-8 text-center">
-          <div className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-accent-teal/10 mb-4">
-            <svg className="h-7 w-7 text-accent-teal" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
-            </svg>
-          </div>
-          <h3 className="text-base font-medium text-text-primary mb-2">Sign in to use Ask Repo</h3>
-          <p className="text-sm text-text-muted mb-6 max-w-sm mx-auto">
-            This AI feature requires a GitHub account. Sign in to ask natural-language questions about any repository.
-          </p>
-          <a
-            href={oauthUrl}
-            className="inline-flex items-center gap-2 rounded-lg bg-accent-teal px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-accent-teal/90"
-          >
-            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z" />
-            </svg>
+      <div className="space-y-8">
+        {header}
+        <Notice title="Sign in to ask questions" body="Asking needs a GitHub account. The dashboard stays open to everyone.">
+          <a href={oauthUrl} className="btn btn-primary">
             Sign in with GitHub
           </a>
-        </div>
+        </Notice>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <div className="flex items-center gap-3 mb-2">
-          <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-accent-teal/10">
-            <svg className="h-5 w-5 text-accent-teal" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.455 2.456L21.75 6l-1.036.259a3.375 3.375 0 00-2.455 2.456z" />
-            </svg>
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold text-text-primary">Ask Repo</h2>
-            <p className="text-sm text-text-muted">
-              Ask questions about <span className="font-medium text-text-secondary">{fullRepo}</span>
-            </p>
-          </div>
-        </div>
-      </div>
+    <div className="space-y-8">
+      {header}
 
       {/* Not indexed — show index prompt */}
       {!isIndexed && (
-        <div className="rounded-xl border border-border-default bg-bg-surface p-6 text-center">
-          <div className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-accent-teal/10 mb-4">
-            <svg className="h-6 w-6 text-accent-teal" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
-            </svg>
-          </div>
-          <h3 className="text-base font-medium text-text-primary mb-2">Index this repository first</h3>
-          <p className="text-sm text-text-muted mb-5 max-w-md mx-auto">
-            We'll analyze the README, issues, pull requests, releases, and recent commits to build a knowledge base you can query.
-          </p>
-          <button
-            onClick={() => ingest.mutate()}
-            disabled={isIngesting}
-            className="inline-flex items-center gap-2 rounded-lg bg-accent-teal px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-accent-teal/90 disabled:opacity-60"
-          >
-            {isIngesting ? (
-              <>
-                <div className="h-4 w-4 rounded-full border-2 border-white/30 border-t-white animate-spin" />
-                Indexing…
-              </>
-            ) : (
-              <>
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
-                </svg>
-                Index Repository
-              </>
-            )}
+        <Notice
+          title="This repository is not indexed yet"
+          body="Indexing reads the README, code, issues, pull requests, releases and recent commits, so questions can be answered from them."
+        >
+          <button onClick={() => ingest.mutate()} disabled={isIngesting} className="btn btn-primary">
+            {isIngesting ? 'Indexing' : 'Index repository'}
           </button>
-          {ingest.isError && (
-            <p className="text-sm text-accent-red mt-3">{ingest.error.message}</p>
-          )}
+          {ingest.isError && <p className="mt-3 text-sm text-danger" role="alert">{ingest.error.message}</p>}
           {ingest.isSuccess && (
-            <p className="text-sm text-accent-green mt-3">
-              Indexed {ingest.data.chunksIndexed} chunks successfully!
+            <p className="mt-3 text-sm text-accent" role="status">
+              Indexed {ingest.data.chunksIndexed.toLocaleString('en-US')} chunks
             </p>
           )}
-        </div>
+        </Notice>
       )}
 
       {/* Indexed — show question UI */}
       {isIndexed && (
         <>
-          {/* Status bar */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-xs text-text-muted">
-              <div className="h-2 w-2 rounded-full bg-accent-green" />
-              <span>{status.data?.chunkCount ?? 0} chunks indexed</span>
-            </div>
-            <button
-              onClick={() => ingest.mutate()}
-              disabled={isIngesting}
-              className="text-xs text-text-muted hover:text-accent-teal transition-colors disabled:opacity-50"
-            >
-              {isIngesting ? 'Re-indexing…' : 'Re-index'}
-            </button>
-          </div>
-
-          {/* Question input */}
-          <div className="relative">
-            <input
-              type="text"
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              onKeyDown={handleKeyDown}
-              onCompositionStart={() => setIsComposing(true)}
-              onCompositionEnd={() => setIsComposing(false)}
-              placeholder="Ask anything about this repository..."
-              disabled={isAsking}
-              className="w-full rounded-xl border border-border-default bg-bg-surface px-4 py-3 pr-24 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-teal transition-colors disabled:opacity-60"
-            />
-            <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+          <div>
+            <div className="flex h-12 items-center gap-1 rounded-xl border border-border-strong bg-bg-surface p-1 transition-colors focus-within:border-accent">
+              <input
+                type="text"
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                onKeyDown={handleKeyDown}
+                onCompositionStart={() => setIsComposing(true)}
+                onCompositionEnd={() => setIsComposing(false)}
+                placeholder="Ask a question"
+                aria-label="Question"
+                disabled={isAsking}
+                className="h-full min-w-0 flex-1 bg-transparent px-3 text-base text-text-primary outline-none placeholder:text-text-muted disabled:text-text-muted"
+              />
               {ask.streamingAnswer && !isAsking && (
-                <button
-                  onClick={handleClear}
-                  className="rounded-lg border border-border-default px-3 py-1.5 text-sm text-text-muted transition-colors hover:text-text-primary hover:border-border-hover"
-                  title="Clear and start over"
-                >
+                <button onClick={handleClear} className="btn-quiet h-full px-3" title="Clear and start over">
                   Clear
                 </button>
               )}
               <button
                 onClick={() => handleAsk()}
                 disabled={isAsking || !question.trim()}
-                className="rounded-lg bg-accent-teal px-4 py-1.5 text-sm font-medium text-white transition-colors hover:bg-accent-teal/90 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="btn btn-primary h-full"
               >
-                {isAsking ? '...' : 'Ask'}
+                {isAsking ? 'Asking' : 'Ask'}
+              </button>
+            </div>
+
+            <div className="mt-2 flex h-8 items-center justify-between text-[13px] text-text-muted">
+              <span className="flex items-center gap-2 pl-1 tabular-nums">
+                <span className="square bg-accent" />
+                {(status.data?.chunkCount ?? 0).toLocaleString('en-US')} chunks indexed
+              </span>
+              <button onClick={() => ingest.mutate()} disabled={isIngesting} className="btn-quiet -mr-2">
+                {isIngesting ? 'Re-indexing' : 'Re-index'}
               </button>
             </div>
           </div>
 
           {/* Suggested questions */}
           {!ask.streamingAnswer && !ask.isPending && !ask.isStreaming && (
-            <SuggestedQuestions
-              onSelect={(q) => handleAsk(q)}
-              disabled={isAsking}
-            />
+            <section>
+              <h2 className="mb-1 text-base font-medium text-text-primary">Questions to start with</h2>
+              <SuggestedQuestions onSelect={(q) => handleAsk(q)} disabled={isAsking} />
+            </section>
           )}
 
           {/* Error */}
           {ask.isError && (ask.streamError || ask.error?.message) && (
-            <div className="rounded-xl border border-accent-red/30 bg-accent-red/5 p-4">
-              <p className="text-sm text-accent-red">{ask.streamError ?? ask.error?.message}</p>
-            </div>
+            <ErrorNote message={ask.streamError ?? ask.error?.message ?? ''} />
           )}
 
           {shareUrl && (
-            <div className="rounded-xl border border-accent-teal/30 bg-accent-teal/5 p-4">
-              <p className="text-sm text-accent-teal">Share link created:</p>
-              <div className="mt-2 flex items-center gap-2">
+            <div className="panel p-5">
+              <p className="text-sm text-text-primary">Anyone with this link can read the answer</p>
+              <div className="mt-3 flex items-center gap-2">
                 <input
                   readOnly
                   value={shareUrl}
-                  className="flex-1 rounded-lg border border-border-default bg-bg-surface px-3 py-2 text-xs"
+                  aria-label="Share link"
+                  className="h-9 min-w-0 flex-1 rounded-lg border border-border-default bg-bg-primary px-3 font-mono text-[13px] text-text-secondary"
                 />
-                <button
-                  onClick={() => navigator.clipboard.writeText(shareUrl)}
-                  className="rounded-lg bg-accent-teal px-3 py-2 text-xs font-medium text-white hover:bg-accent-teal/90"
-                >
+                <button onClick={() => navigator.clipboard.writeText(shareUrl)} className="btn btn-secondary">
                   Copy
                 </button>
               </div>
             </div>
           )}
-          {isSharing && (
-            <div className="rounded-xl border border-border-default bg-bg-surface p-4 text-sm text-text-muted">
-              Creating share link…
-            </div>
-          )}
-
-          {shareError && (
-            <div className="rounded-xl border border-accent-red/30 bg-accent-red/5 p-4">
-              <p className="text-sm text-accent-red">{shareError}</p>
-            </div>
-          )}
+          {isSharing && <p className="text-sm text-text-muted" role="status">Creating a share link</p>}
+          {shareError && <ErrorNote message={shareError} />}
 
           {/* Answer + sources */}
           {(ask.isPending || ask.isStreaming || ask.streamingAnswer) && (
@@ -342,11 +262,7 @@ function AskRepoPanelContent({ owner, repo }: AskRepoPanelProps) {
                 onThumbsDown={ask.sendThumbsDown}
               />
               {ask.sources.length > 0 && <SourceList sources={ask.sources} />}
-              {ask.streamStatus === 'cancelled' && ask.streamError && (
-                <div className="rounded-lg border border-accent-red/30 bg-accent-red/5 p-3">
-                  <p className="text-xs text-accent-red">{ask.streamError}</p>
-                </div>
-              )}
+              {ask.streamStatus === 'cancelled' && ask.streamError && <ErrorNote message={ask.streamError} />}
             </div>
           )}
 
@@ -369,6 +285,24 @@ function AskRepoPanelContent({ owner, repo }: AskRepoPanelProps) {
   );
 }
 
+function Notice({ title, body, children }: { title: string; body: string; children: React.ReactNode }) {
+  return (
+    <div className="panel p-6">
+      <h2 className="text-base font-medium text-text-primary">{title}</h2>
+      <p className="mt-1 mb-5 max-w-lg text-sm leading-6 text-text-secondary">{body}</p>
+      {children}
+    </div>
+  );
+}
+
+function ErrorNote({ message }: { message: string }) {
+  return (
+    <p className="rounded-lg border border-danger/40 px-4 py-3 text-sm leading-5 break-words text-danger" role="alert">
+      {message}
+    </p>
+  );
+}
+
 function HistorySection({
   history,
   onSelect,
@@ -382,52 +316,33 @@ function HistorySection({
   const items = expanded ? history : history.slice(0, 3);
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <h3 className="text-xs font-medium text-text-muted uppercase tracking-wider">
-          Recent Questions
-        </h3>
-        <button
-          onClick={onClear}
-          className="text-xs text-text-muted hover:text-accent-red transition-colors"
-        >
+    <section>
+      <div className="mb-1 flex h-8 items-center justify-between">
+        <h2 className="text-base font-medium text-text-primary">Recent questions</h2>
+        <button onClick={onClear} className="btn-quiet -mr-2">
           Clear
         </button>
       </div>
-      <div className="space-y-2">
+      <ul className="divide-y divide-border-default">
         {items.map((entry, i) => (
-          <button
-            key={`${entry.timestamp}-${i}`}
-            onClick={() => onSelect(entry)}
-            className="w-full text-left rounded-lg border border-border-default bg-bg-surface px-4 py-3 hover:border-accent-teal/40 transition-colors group"
-          >
-            <div className="flex items-center gap-2">
-              <p className="text-sm text-text-primary group-hover:text-accent-teal transition-colors truncate flex-1">
-                {entry.question}
-              </p>
-              {entry.shareUrl && (
-                <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-accent-teal/10 px-2 py-0.5 text-[10px] font-medium text-accent-teal">
-                  <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M13.19 8.688a4.5 4.5 0 011.242 7.244l-4.5 4.5a4.5 4.5 0 01-6.364-6.364l1.757-1.757m9.86-2.753a4.5 4.5 0 00-1.242-7.244l-4.5-4.5a4.5 4.5 0 00-6.364 6.364L4.343 8.22" />
-                  </svg>
-                  Shared
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-text-muted mt-1 line-clamp-2">
-              {entry.answer.slice(0, 120)}…
-            </p>
-          </button>
+          <li key={`${entry.timestamp}-${i}`}>
+            <button onClick={() => onSelect(entry)} className="group w-full py-3 text-left">
+              <span className="flex items-baseline gap-3 text-sm leading-5">
+                <span className="min-w-0 flex-1 truncate text-text-primary group-hover:underline">{entry.question}</span>
+                {entry.shareUrl && <span className="shrink-0 text-xs text-text-muted">Shared</span>}
+              </span>
+              <span className="mt-1 line-clamp-2 text-[13px] leading-5 text-text-muted">
+                {entry.answer.length > 160 ? `${entry.answer.slice(0, 160)}…` : entry.answer}
+              </span>
+            </button>
+          </li>
         ))}
-      </div>
+      </ul>
       {history.length > 3 && (
-        <button
-          onClick={() => setExpanded((v) => !v)}
-          className="text-xs text-text-muted hover:text-accent-teal transition-colors"
-        >
-          {expanded ? 'Show less' : `Show all (${history.length})`}
+        <button onClick={() => setExpanded((v) => !v)} className="btn-quiet mt-1 -ml-2">
+          {expanded ? 'Show fewer' : `Show all ${history.length}`}
         </button>
       )}
-    </div>
+    </section>
   );
 }
