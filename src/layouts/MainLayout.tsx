@@ -2,10 +2,13 @@ import { Outlet } from 'react-router-dom';
 import { useEffect } from 'react';
 import { Navbar } from '../components/common/Navbar';
 import { useAuthStore } from '../store/auth';
+import { listenForSignOut } from '../utils/private-storage';
 
 export default function MainLayout() {
   const setUser = useAuthStore((s) => s.setUser);
   const logout = useAuthStore((s) => s.logout);
+
+  useEffect(() => listenForSignOut(), []);
 
   useEffect(() => {
     let mounted = true;

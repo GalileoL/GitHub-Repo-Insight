@@ -114,7 +114,8 @@ export function useAskRepo(repo: string, login: string) {
       answerRef.current = '';
       sourcesRef.current = [];
       
-      abortControllerRef.current = new AbortController();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
 
       try {
         await askRepoStream(
@@ -122,7 +123,7 @@ export function useAskRepo(repo: string, login: string) {
           question,
           undefined,
           {
-            signal: abortControllerRef.current.signal,
+            signal: controller.signal,
             onDelta: (delta, seq) => {
               if (typeof seq === 'number') {
                 lastSeqRef.current = seq;
@@ -145,6 +146,8 @@ export function useAskRepo(repo: string, login: string) {
               setStreamStatus('error');
             },
             onStatus: (status) => {
+              // Whoever aborted this stream has already set the status to show.
+              if (controller.signal.aborted) return;
               // When resuming, keep the UI in "reconnecting" until the connection stabilizes
               if (status === 'connecting' && isResumingRef.current) {
                 setStreamStatus('reconnecting');
@@ -165,7 +168,7 @@ export function useAskRepo(repo: string, login: string) {
         );
         flushBufferedDeltas();
         // Cache the fully streamed answer for quick re-use
-        if (answerRef.current && streamCompletedRef.current) {
+        if (answerRef.current && streamCompletedRef.current && !controller.signal.aborted) {
           addEntry({
             question,
             answer: answerRef.current,
@@ -176,7 +179,7 @@ export function useAskRepo(repo: string, login: string) {
         }
       } finally {
         flushBufferedDeltas();
-        abortControllerRef.current = null;
+        if (abortControllerRef.current === controller) abortControllerRef.current = null;
       }
     },
   });
@@ -302,6 +305,9 @@ export function useAskRepo(repo: string, login: string) {
   /** Show a cached history entry directly without making an API call */
   const showCached = useCallback(
     (entry: { answer: string; sources: Source[] }) => {
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      deltaBufferRef.current = '';
       mutation.reset();
       setPreviousAnswer(null);
       setStreamingAnswer(entry.answer);

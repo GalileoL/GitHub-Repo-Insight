@@ -153,6 +153,30 @@ describe('useAskRepo requestId lifecycle', () => {
     expect(Object.keys(localStorage)).toEqual(['theme-mode']);
   });
 
+  it('does not store a history entry as the answer to the question it interrupted', async () => {
+    let finish: () => void = () => {};
+    mockAskRepoStream.mockImplementation(
+      (_repo, _question, _token, options) =>
+        new Promise<void>((resolve) => {
+          options.onDelta?.('partial', 1);
+          finish = resolve;
+        }),
+    );
+
+    await act(async () => {
+      api!.ask('New question');
+      await flush();
+    });
+    await act(async () => {
+      api!.showCached({ answer: 'old answer', sources: [] });
+      finish();
+      await flush();
+    });
+
+    expect(api!.streamingAnswer).toBe('old answer');
+    expect(Object.keys(localStorage).filter((key) => key.startsWith('ask-'))).toEqual([]);
+  });
+
   it('aborts a running stream on unmount', async () => {
     let signal: AbortSignal | undefined;
     mockAskRepoStream.mockImplementation((_repo, _question, _token, options) => {

@@ -1,9 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { useAuthStore } from '../../store/auth';
 import { useThemeStore, type ThemeMode } from '../../store/theme';
-import { clearPrivateStorage } from '../../utils/private-storage';
+import { endSession } from '../../utils/private-storage';
 
 const themeOptions: { value: ThemeMode; label: string; icon: React.ReactNode }[] = [
   {
@@ -54,12 +53,10 @@ const triggerIcon = {
 };
 
 export function Navbar() {
-  const { user, logout } = useAuthStore();
+  const { user } = useAuthStore();
   const { mode, setMode } = useThemeStore();
   const [open, setOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const isAuthenticated = !!user;
 
   useEffect(() => {
@@ -74,12 +71,9 @@ export function Navbar() {
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
     } catch {
-      // Ignore logout network errors; clear local auth state regardless.
+      // Ignore logout network errors; clear local data regardless.
     }
-    logout();
-    clearPrivateStorage();
-    queryClient.clear();
-    navigate('/');
+    endSession();
   };
 
   const returnTo = encodeURIComponent(window.location.pathname + window.location.search);
