@@ -173,14 +173,14 @@ export function transformReleases(data: GitHubRelease[]): ReleaseTimelineData[] 
 export function transformCommitHeatmap(data: GitHubCommitActivity[]): HeatmapData[] {
   if (!Array.isArray(data)) return [];
   const result: HeatmapData[] = [];
+  const today = new Date().toISOString().slice(0, 10);
 
   data.forEach((week) => {
     const startDate = dayjs.unix(week.week).utc();
     week.days.forEach((count, dayIndex) => {
-      result.push({
-        date: startDate.add(dayIndex, 'day').format('YYYY-MM-DD'),
-        count,
-      });
+      const date = startDate.add(dayIndex, 'day').format('YYYY-MM-DD');
+      // GitHub fills the rest of the current week with zeros.
+      if (date <= today || count > 0) result.push({ date, count });
     });
   });
 
