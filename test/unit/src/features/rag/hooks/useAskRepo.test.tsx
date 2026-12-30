@@ -211,6 +211,39 @@ describe('useAskRepo requestId lifecycle', () => {
     expect(api!.getRequestId()).toBeNull();
   });
 
+  it('drops a pending automatic retry when a cached question is asked', async () => {
+    const answer = async (_repo: string, _question: string, _token: unknown, options: { onDelta?: (d: string, n: number) => void; onStatus?: (s: string) => void; onMetrics?: (m: object) => void }) => {
+      options.onMetrics?.({ requestId: 'req_1', startTime: 0 });
+      options.onDelta?.('cached answer', 1);
+      options.onStatus?.('done');
+    };
+    mockAskRepoStream.mockImplementation(answer);
+    await act(async () => {
+      api!.ask('Cached');
+      await flush();
+    });
+    await act(async () => {
+      api!.ask('Other');
+      await flush();
+    });
+
+    mockAskRepoStream.mockRejectedValue(new Error('network'));
+    await act(async () => {
+      await api!.retry();
+    });
+    expect(api!.streamStatus).toBe('reconnecting');
+    const calls = mockAskRepoStream.mock.calls.length;
+
+    await act(async () => {
+      api!.ask('Cached');
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+    });
+
+    expect(mockAskRepoStream).toHaveBeenCalledTimes(calls);
+    expect(api!.streamStatus).toBe('done');
+    expect(api!.streamingAnswer).toBe('cached answer');
+  });
+
   it('aborts a running stream on unmount', async () => {
     let signal: AbortSignal | undefined;
     mockAskRepoStream.mockImplementation((_repo, _question, _token, options) => {

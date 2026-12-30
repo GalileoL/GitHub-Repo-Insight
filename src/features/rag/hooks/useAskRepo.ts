@@ -87,7 +87,13 @@ export function useAskRepo(repo: string, login: string) {
   }, []);
 
   const mutation = useMutation<void, Error, string>({
+    // Fail at once when offline. A paused ask would run later and replace whatever is shown by then.
+    networkMode: 'always',
     mutationFn: async (question: string) => {
+      const view = ++viewRef.current;
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+
       // If we've recently asked the same question, return cached answer.
       const cached = getCachedAnswer(question);
       if (cached) {
@@ -116,7 +122,6 @@ export function useAskRepo(repo: string, login: string) {
       answerRef.current = '';
       sourcesRef.current = [];
       
-      const view = ++viewRef.current;
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
