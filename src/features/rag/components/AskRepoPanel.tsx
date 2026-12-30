@@ -19,7 +19,7 @@ export default function AskRepoPanel({ owner, repo }: AskRepoPanelProps) {
   const user = useAuthStore((s) => s.user);
   const isLoggedIn = !!user;
 
-  const status = useIngestStatus(fullRepo);
+  const status = useIngestStatus(fullRepo, user?.login);
   const ingest = useIngestRepo(fullRepo);
   const ask = useAskRepo(fullRepo);
   const [shareUrl, setShareUrl] = useState<string | null>(null);

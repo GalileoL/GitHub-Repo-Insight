@@ -22,8 +22,8 @@ Keep it up to date when architecture, APIs, or conventions change.
 ## 3) Main User Flows
 - Repo analytics flow:
   - User enters `owner/repo`
-  - Frontend hooks in `src/hooks/` call GitHub APIs (repo overview + languages share one GraphQL snapshot query)
-  - Contributors are aggregated from GraphQL commit history (REST fallback enabled)
+  - Frontend hooks in `src/hooks/` call GitHub APIs (repo overview + languages share one GraphQL snapshot query, falling back to REST when signed out because GitHub rejects anonymous GraphQL)
+  - Contributors come from the REST contributors endpoint
   - Monthly issue/PR trend counts are fetched via one GraphQL aliased search query
   - Data transformers map API responses to chart-ready shape
   - Chart components render language, commits, contributors, issues/PR trends, releases
@@ -71,8 +71,9 @@ Keep it up to date when architecture, APIs, or conventions change.
   - `api/admin/report.ts`: CRON-protected daily report endpoint; when `date` is omitted it reports the previous UTC day by default
 - Auth and quotas:
   - `lib/rag/auth/index.ts`: session-cookie auth, GitHub token verify/refresh, daily ask/ingest limits in Redis
+  - `lib/rag/auth/repo-access.ts`: the vector index is shared by all users, so every endpoint that reads or writes it (`ask`, `resume`, `status`, `ingest`) must call `checkRepoAccess` first and use the `indexKey` it returns for storage and retrieval (canonical name for public repos, `private:<id>` for private ones, so private content never becomes reachable through a name reuse or visibility change). Results are not cached; inconclusive GitHub answers deny access
 - GitHub API client:
-  - `src/api/github.ts`: shared frontend GitHub client with `If-None-Match` conditional caching for REST GETs, GraphQL dashboard snapshot, GraphQL contributors aggregation (with REST fallback), and GraphQL monthly issue/PR aliased counting
+  - `src/api/github.ts`: shared frontend GitHub client with `If-None-Match` conditional caching for REST GETs, GraphQL dashboard snapshot (REST fallback), REST contributors, and GraphQL monthly issue/PR aliased counting
   - `lib/rag/github/fetchers.ts`: server-side GitHub fetchers; **`fetchFileContentDetailed`** for on-demand source code fetch with classified failure reasons (`not_found | forbidden | too_large | timeout | rate_limited | unknown`); two-phase file prioritization for ingest
 - Types:
   - `lib/rag/types.ts`: all shared types including 15 query rewrite interfaces, `code_summary` ChunkType, `code` QueryCategory, code/eval metadata types, `FileFetchFailureReason`
@@ -231,6 +232,7 @@ Single JSON log line per request with: mode, reasonCodes, rewriteScore, riskScor
   - `UPSTASH_REDIS_REST_TOKEN`
 - Provider switch:
   - `LLM_PROVIDER` in `openai|deepseek|groq|gemini|claude`
+  - `LLM_MODEL` optionally overrides the provider default model
   - matching provider key env var
 - URL allowlists:
   - `RAG_ALLOWED_URL_ORIGIN_PATTERNS` (server-side source URL validation)

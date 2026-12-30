@@ -16,7 +16,17 @@ function getProvider(): LLMProvider {
   return VALID_PROVIDERS.has(p) ? p : 'openai';
 }
 
-const LLM_CONFIG: Record<LLMProvider, { baseURL?: string; model: string; envKey: string }> = {
+interface ProviderConfig {
+  baseURL?: string;
+  model: string;
+  envKey: string;
+  /** Claude 5+ rejects any temperature below 1, so it must be omitted. */
+  omitTemperature?: boolean;
+  /** Extra output budget for models that think by default, so answers are not cut short. */
+  thinkingTokens?: number;
+}
+
+const LLM_CONFIG: Record<LLMProvider, ProviderConfig> = {
   openai: {
     model: 'gpt-4o-mini',
     envKey: 'OPENAI_API_KEY',
@@ -33,13 +43,16 @@ const LLM_CONFIG: Record<LLMProvider, { baseURL?: string; model: string; envKey:
   },
   gemini: {
     baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
-    model: 'gemini-2.0-flash',
+    model: 'gemini-3.6-flash',
     envKey: 'GEMINI_API_KEY',
+    thinkingTokens: 4000,
   },
   claude: {
     baseURL: 'https://api.anthropic.com/v1/',
-    model: 'claude-sonnet-4-20250514',
+    model: 'claude-sonnet-5-6',
     envKey: 'ANTHROPIC_API_KEY',
+    omitTemperature: true,
+    thinkingTokens: 4000,
   },
 };
 
@@ -57,6 +70,16 @@ function getClient(): OpenAI {
     currentProvider = provider;
   }
   return client;
+}
+
+/** Model and sampling options for the active provider. `LLM_MODEL` overrides the default model. */
+export function getCompletionParams(temperature: number, maxTokens: number) {
+  const cfg = LLM_CONFIG[getProvider()];
+  return {
+    model: process.env.LLM_MODEL?.trim() || cfg.model,
+    max_tokens: maxTokens + (cfg.thinkingTokens ?? 0),
+    ...(cfg.omitTemperature ? {} : { temperature }),
+  };
 }
 
 export function buildContextText(chunks: ScoredChunk[]): string {
@@ -148,14 +171,11 @@ function buildMessages(
 }
 
 async function* generateStreamFromMessages(
-  model: string,
   messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
 ): AsyncGenerator<string> {
   const stream = await getClient().chat.completions.create({
-    model,
+    ...getCompletionParams(0.3, 1000),
     messages,
-    temperature: 0.3,
-    max_tokens: 1000,
     stream: true,
   });
 
@@ -172,15 +192,11 @@ export async function generateAnswer(
   contextPrefix?: string,
 ): Promise<AskResponse> {
   const sources = buildSources(chunks);
-  const provider = getProvider();
-  const model = LLM_CONFIG[provider].model;
   const messages = buildMessages(question, repo, chunks, contextPrefix);
 
   const response = await getClient().chat.completions.create({
-    model,
+    ...getCompletionParams(0.3, 1000),
     messages,
-    temperature: 0.3,
-    max_tokens: 1000,
   });
 
   const answer = response.choices[0]?.message?.content ?? 'Unable to generate an answer.';
@@ -196,10 +212,8 @@ export async function* generateAnswerStream(
   contextPrefix?: string,
   continuationText?: string,
 ): AsyncGenerator<string> {
-  const provider = getProvider();
-  const model = LLM_CONFIG[provider].model;
   const messages = buildMessages(question, repo, chunks, contextPrefix, continuationText);
-  yield* generateStreamFromMessages(model, messages);
+  yield* generateStreamFromMessages(messages);
 }
 
 /** Streaming variant that reuses a stored context snapshot rather than re-running retrieval. */
@@ -210,10 +224,8 @@ export async function* generateAnswerStreamFromContext(
   contextPrefix?: string,
   continuationText?: string,
 ): AsyncGenerator<string> {
-  const provider = getProvider();
-  const model = LLM_CONFIG[provider].model;
   const messages = buildMessagesFromContext(question, repo, contextText, contextPrefix, continuationText);
-  yield* generateStreamFromMessages(model, messages);
+  yield* generateStreamFromMessages(messages);
 }
 
 const REWRITE_SYSTEM_PROMPT = `You are a search query rewriting assistant. Given a user's question about a GitHub repository, generate semantically distinct reformulations that will improve search retrieval.
@@ -236,8 +248,6 @@ export async function rewriteQueries(
   anchors: QueryAnchors,
   count: number = 3,
 ): Promise<string[]> {
-  const provider = getProvider();
-  const model = LLM_CONFIG[provider].model;
 
   const anchorList = [
     ...anchors.filePaths,
@@ -250,13 +260,11 @@ export async function rewriteQueries(
     : '';
 
   const response = await getClient().chat.completions.create({
-    model,
+    ...getCompletionParams(0.7, 300),
     messages: [
       { role: 'system', content: REWRITE_SYSTEM_PROMPT },
       { role: 'user', content: `Generate ${count} reformulations of: "${query}"${anchorInstruction}` },
     ],
-    temperature: 0.7,
-    max_tokens: 300,
   });
 
   const content = response.choices[0]?.message?.content ?? '[]';

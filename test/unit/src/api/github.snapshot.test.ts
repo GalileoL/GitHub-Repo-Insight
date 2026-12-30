@@ -91,93 +91,16 @@ describe('githubApi.getRepoSnapshot', () => {
     });
   });
 
-  it('aggregates contributors from GraphQL commit history', async () => {
-    const fetchMock = vi.fn(async () => {
-      return {
-        ok: true,
-        status: 200,
-        headers: makeHeaders({
-          'x-ratelimit-limit': '5000',
-          'x-ratelimit-remaining': '4999',
-          'x-ratelimit-reset': '1700000000',
-          'x-ratelimit-used': '1',
-        }),
-        json: async () => ({
-          data: {
-            repository: {
-              defaultBranchRef: {
-                target: {
-                  history: {
-                    nodes: [
-                      {
-                        author: {
-                          name: 'Alice',
-                          user: {
-                            login: 'alice',
-                            avatarUrl: 'https://example.com/a.png',
-                            url: 'https://github.com/alice',
-                          },
-                        },
-                      },
-                      {
-                        author: {
-                          name: 'Alice',
-                          user: {
-                            login: 'alice',
-                            avatarUrl: 'https://example.com/a.png',
-                            url: 'https://github.com/alice',
-                          },
-                        },
-                      },
-                      {
-                        author: {
-                          name: 'NoUser',
-                          user: null,
-                        },
-                      },
-                      {
-                        author: {
-                          name: 'Bob',
-                          user: {
-                            login: 'bob',
-                            avatarUrl: 'https://example.com/b.png',
-                            url: 'https://github.com/bob',
-                          },
-                        },
-                      },
-                    ],
-                  },
-                },
-              },
-            },
-          },
-        }),
-      } as Response;
+  it('loads contributors with a single REST request and no GraphQL', async () => {
+    const list = [{ login: 'alice', avatar_url: '', html_url: '', contributions: 2 }];
+    const fetchMock = vi.fn(async (url: string) => {
+      expect(new URL(url).searchParams.get('path')).toBe('/repos/owner/repo/contributors?per_page=30');
+      return new Response(JSON.stringify(list), { status: 200 });
     });
-
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
 
-    const contributors = await githubApi.getContributors('owner', 'repo');
-
+    await expect(githubApi.getContributors('owner', 'repo')).resolves.toEqual(list);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(contributors).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          login: 'alice',
-          contributions: 2,
-          html_url: 'https://github.com/alice',
-        }),
-        expect.objectContaining({
-          login: 'bob',
-          contributions: 1,
-        }),
-        expect.objectContaining({
-          login: 'NoUser',
-          html_url: '',
-          contributions: 1,
-        }),
-      ]),
-    );
   });
 
   it('fetches monthly issue/pr counts in one GraphQL request', async () => {
@@ -234,5 +157,80 @@ describe('githubApi.getRepoSnapshot', () => {
     ]);
 
     vi.useRealTimers();
+  });
+});
+
+function json(status: number, body: unknown, headers: Record<string, string> = {}) {
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
+function stubGitHub(graphql: () => Response, rest: (path: string) => Response) {
+  globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) =>
+    init?.method === 'POST' ? graphql() : rest(new URL(url).searchParams.get('path') ?? ''),
+  ) as unknown as typeof globalThis.fetch;
+}
+
+describe('githubApi without GraphQL access', () => {
+  const originalFetch = globalThis.fetch;
+  const forbidden = () => json(403, { message: 'GraphQL forbidden' });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('falls back to REST for the repo snapshot', async () => {
+    stubGitHub(forbidden, (path) =>
+      path.endsWith('/languages')
+        ? json(200, { TypeScript: 10 })
+        : json(200, {
+            full_name: 'owner/repo',
+            stargazers_count: 100,
+            watchers_count: 100,
+            subscribers_count: 7,
+            open_issues_count: 12,
+          }),
+    );
+
+    const snapshot = await githubApi.getRepoSnapshot('owner', 'repo');
+
+    expect(snapshot.languages).toEqual({ TypeScript: 10 });
+    expect(snapshot.repo.watchers_count).toBe(7);
+    expect(snapshot.repo.open_issues_count).toBe(12);
+    expect(snapshot.repo.open_issues_includes_prs).toBe(true);
+  });
+
+  it('surfaces a REST 404 as 404', async () => {
+    stubGitHub(forbidden, () => json(404, { message: 'Not Found' }));
+
+    await expect(githubApi.getRepoSnapshot('owner', 'missing')).rejects.toMatchObject({
+      status: 404,
+      message: 'Not Found',
+      isRateLimit: false,
+    });
+  });
+
+  it.each([
+    [403, '0', true],
+    [403, '12', false],
+    [429, '12', true],
+  ])('flags REST %i with remaining=%s as isRateLimit=%s', async (status, remaining, expected) => {
+    stubGitHub(forbidden, () => json(status, { message: 'rest says no' }, { 'x-ratelimit-remaining': remaining }));
+
+    await expect(githubApi.getRepoSnapshot('owner', 'repo')).rejects.toMatchObject({
+      status,
+      message: 'rest says no',
+      isRateLimit: expected,
+    });
+    await expect(githubApi.getCommitActivity('owner', 'repo')).rejects.toMatchObject({ isRateLimit: expected });
+    await expect(githubApi.getMonthlyIssuePrCounts('owner', 'repo', 1)).rejects.toMatchObject({ isRateLimit: false });
+  });
+
+  it('explains why the issue/PR trend is unavailable', async () => {
+    stubGitHub(forbidden, () => json(500, {}));
+
+    await expect(githubApi.getMonthlyIssuePrCounts('owner', 'repo', 1)).rejects.toMatchObject({
+      status: 403,
+      message: expect.stringContaining('sign in with GitHub'),
+    });
   });
 });

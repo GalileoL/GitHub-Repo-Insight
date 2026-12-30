@@ -8,6 +8,9 @@ import {
 const RUNTIME_ALLOWED_ORIGIN_PATTERNS = getRuntimeAllowedOriginPatterns();
 const COMPILED_RUNTIME_ALLOWED_ORIGIN_PATTERNS = compileAllowedOriginPatterns(RUNTIME_ALLOWED_ORIGIN_PATTERNS);
 
+const HEADING_PATTERN = /^(#{1,6})\s+(.*)$/;
+const QUOTE_PATTERN = /^\s{0,3}>\s?(.*)$/;
+
 export type MarkdownBlock =
   | { type: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; content: string }
   | { type: 'paragraph'; content: string }
@@ -29,7 +32,7 @@ export type MarkdownBlock =
  * Supports: paragraphs, fenced code blocks, blockquotes, lists (nested), and tables.
  */
 export function parseMarkdown(text: string): MarkdownBlock[] {
-  const lines = text.split('\n');
+  const lines = text.split(/\r?\n/);
   const blocks: MarkdownBlock[] = [];
 
   let i = 0;
@@ -39,9 +42,10 @@ export function parseMarkdown(text: string): MarkdownBlock[] {
     const trimmedLine = line.trimStart();
 
     // Fenced code block
-    const fence = trimmedLine.match(/^```(\w*)\s*$/);
+    // The info string may be anything without backticks; its first word is the language.
+    const fence = trimmedLine.match(/^```([^`]*)$/);
     if (fence) {
-      const lang = fence[1] || undefined;
+      const lang = fence[1].trim().split(/\s+/)[0] || undefined;
       i += 1;
       const codeLines: string[] = [];
       while (i < lines.length && !lines[i].trimStart().startsWith('```')) {
@@ -81,31 +85,21 @@ export function parseMarkdown(text: string): MarkdownBlock[] {
     }
 
     // Heading (supports # to ######)
-    const headingMatch = line.match(/^(#{1,6})\s+(.*)$/);
+    const headingMatch = line.match(HEADING_PATTERN);
     if (headingMatch) {
       const level = headingMatch[1].length as 1 | 2 | 3 | 4 | 5 | 6;
-      const rest = headingMatch[2];
-
-      // If line contains additional text after a short heading (typical LLM output),
-      // split it into a heading + paragraph to avoid rendering a huge heading.
-      const words = rest.trim().split(/\s+/);
-      if (words.length > 2) {
-        blocks.push({ type: 'heading', level, content: words[0] });
-        blocks.push({ type: 'paragraph', content: words.slice(1).join(' ') });
-      } else {
-        blocks.push({ type: 'heading', level, content: rest });
-      }
+      blocks.push({ type: 'heading', level, content: headingMatch[2] });
       i += 1;
       continue;
     }
 
     // Blockquote
-    const quoteMatch = line.match(/^>\s?(.*)$/);
-    if (quoteMatch) {
+    if (QUOTE_PATTERN.test(line)) {
       const quoteLines: string[] = [];
-      while (i < lines.length && lines[i].match(/^>\s?(.*)$/)) {
-        const match = lines[i].match(/^>\s?(.*)$/);
-        quoteLines.push(match ? match[1] : '');
+      while (i < lines.length) {
+        const match = lines[i].match(QUOTE_PATTERN);
+        if (!match) break;
+        quoteLines.push(match[1]);
         i += 1;
       }
       blocks.push({ type: 'blockquote', content: quoteLines.join(' ') });
@@ -181,11 +175,13 @@ export function parseMarkdown(text: string): MarkdownBlock[] {
       continue;
     }
 
-    // Paragraph text
-    const paraLines: string[] = [];
+    // Paragraph text. The current line was not consumed by any branch above, so always take it.
+    const paraLines: string[] = [line];
+    i += 1;
     while (i < lines.length && lines[i].trim() !== '') {
       const trimmed = lines[i].trimStart();
       if (trimmed.startsWith('```') || trimmed.startsWith('>') || trimmed.startsWith('|')) break;
+      if (HEADING_PATTERN.test(lines[i])) break;
       const listLineMatch = lines[i].match(/^(\s*)([-*+]\s+|\d+\.\s+)/);
       if (listLineMatch) break;
       paraLines.push(lines[i]);

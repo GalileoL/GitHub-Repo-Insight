@@ -122,7 +122,7 @@ async function githubGraphql<T>(query: string, variables: Record<string, string>
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     const message = body.message || `GitHub GraphQL error: ${response.status}`;
-    throw new GitHubApiError(response.status, message, response.status === 403 || response.status === 429);
+    throw new GitHubApiError(response.status, message, isRateLimitResponse(response));
   }
 
   const payload = (await response.json()) as GraphQLResponse<T>;
@@ -254,83 +254,6 @@ async function fetchDashboardRepoSnapshot(owner: string, repo: string): Promise<
   };
 }
 
-async function fetchContributorsFromGraphQL(owner: string, repo: string): Promise<import('../types/github').GitHubContributor[]> {
-  type ContributorsData = {
-    repository: {
-      defaultBranchRef: {
-        target: {
-          history: {
-            nodes: Array<{
-              author: {
-                user: {
-                  login: string;
-                  avatarUrl: string;
-                  url: string;
-                } | null;
-                name: string | null;
-              } | null;
-            } | null>;
-          };
-        } | null;
-      } | null;
-    } | null;
-  };
-
-  const query = `
-    query ContributorsSnapshot($owner: String!, $name: String!) {
-      repository(owner: $owner, name: $name) {
-        defaultBranchRef {
-          target {
-            ... on Commit {
-              history(first: 500) {
-                nodes {
-                  author {
-                    name
-                    user {
-                      login
-                      avatarUrl
-                      url
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  `;
-
-  const payload = await githubGraphql<ContributorsData>(query, { owner, name: repo });
-  const nodes = payload.repository?.defaultBranchRef?.target?.history?.nodes ?? [];
-
-  const contributions = new Map<string, import('../types/github').GitHubContributor>();
-
-  for (const node of nodes) {
-    const user = node?.author?.user;
-    const fallbackName = node?.author?.name?.trim();
-    const login = user?.login ?? (fallbackName ? `unknown:${fallbackName}` : null);
-    if (!login) continue;
-
-    const current = contributions.get(login);
-    if (current) {
-      current.contributions += 1;
-      continue;
-    }
-
-    contributions.set(login, {
-      login: user?.login ?? fallbackName ?? 'unknown',
-      avatar_url: user?.avatarUrl ?? '',
-      html_url: user?.url ?? '',
-      contributions: 1,
-    });
-  }
-
-  return [...contributions.values()]
-    .sort((a, b) => b.contributions - a.contributions)
-    .slice(0, 30);
-}
-
 function buildMonthlyIssuePrGraphqlQuery(
   monthRanges: Array<{ key: string; start: string; end: string }>,
 ): string {
@@ -399,7 +322,16 @@ async function fetchMonthlyIssuePrCountsFromGraphQL(
 
   const query = buildMonthlyIssuePrGraphqlQuery(monthRanges);
   const variables = buildMonthlyIssuePrVariables(owner, repo, monthRanges);
-  const payload = await githubGraphql<ResultShape>(query, variables);
+  const payload = await githubGraphql<ResultShape>(query, variables).catch((error: unknown) => {
+    if (error instanceof GitHubApiError && (error.status === 401 || error.status === 403)) {
+      throw new GitHubApiError(
+        error.status,
+        'GitHub refused the issue and pull request trend request. If you are signed out, sign in with GitHub to view it; otherwise try again later.',
+        error.isRateLimit,
+      );
+    }
+    throw error;
+  });
 
   return monthRanges.map((month) => {
     const alias = month.key.replace('-', '_');
@@ -411,6 +343,24 @@ async function fetchMonthlyIssuePrCountsFromGraphQL(
       pullRequests: prBucket?.issueCount ?? 0,
     };
   });
+}
+
+async function fetchRestRepoSnapshot(owner: string, repo: string): Promise<DashboardRepoSnapshot> {
+  const [data, languages] = await Promise.all([
+    githubApi.getRepo(owner, repo) as Promise<import('../types/github').GitHubRepo & { subscribers_count: number }>,
+    githubApi.getLanguages(owner, repo),
+  ]);
+
+  return {
+    repo: {
+      ...data,
+      // REST's watchers_count is the star count; subscribers_count is the real watcher count.
+      watchers_count: data.subscribers_count,
+      // REST's open_issues_count also counts open pull requests, so the UI labels it accordingly.
+      open_issues_includes_prs: true,
+    },
+    languages,
+  };
 }
 
 async function fetchGitHubResponse(url: string, init: RequestInit, cacheable: boolean) {
@@ -455,6 +405,11 @@ function updateRateLimit(headers: Headers): void {
   }
 }
 
+// GitHub also answers 403 for permission problems; only an exhausted quota is a rate limit.
+function isRateLimitResponse(response: Response): boolean {
+  return response.status === 429 || (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0');
+}
+
 export class GitHubApiError extends Error {
   status: number;
   isRateLimit: boolean;
@@ -489,12 +444,11 @@ export async function githubFetch<T>(
   }
 
   if (!response.ok) {
-    const isRateLimit = response.status === 403 || response.status === 429;
     const body = await response.json().catch(() => ({}));
     throw new GitHubApiError(
       response.status,
       body.message || `GitHub API error: ${response.status}`,
-      isRateLimit,
+      isRateLimitResponse(response),
     );
   }
 
@@ -531,12 +485,11 @@ async function githubFetchWithRetry<T>(
     }
 
     if (!response.ok) {
-      const isRateLimit = response.status === 403 || response.status === 429;
       const body = await response.json().catch(() => ({}));
       throw new GitHubApiError(
         response.status,
         body.message || `GitHub API error: ${response.status}`,
-        isRateLimit,
+        isRateLimitResponse(response),
       );
     }
 
@@ -559,7 +512,14 @@ async function githubFetchWithRetry<T>(
 }
 
 export const githubApi = {
-  getRepoSnapshot: (owner: string, repo: string) => fetchDashboardRepoSnapshot(owner, repo),
+  getRepoSnapshot: async (owner: string, repo: string): Promise<DashboardRepoSnapshot> => {
+    try {
+      return await fetchDashboardRepoSnapshot(owner, repo);
+    } catch {
+      // GitHub rejects anonymous GraphQL; REST also gives the more useful error if it fails too.
+      return fetchRestRepoSnapshot(owner, repo);
+    }
+  },
 
   getRepo: (owner: string, repo: string) =>
     githubFetch<import('../types/github').GitHubRepo>(`/repos/${owner}/${repo}`),
@@ -567,18 +527,10 @@ export const githubApi = {
   getLanguages: (owner: string, repo: string) =>
     githubFetch<import('../types/github').GitHubLanguages>(`/repos/${owner}/${repo}/languages`),
 
-  getContributors: async (owner: string, repo: string) => {
-    try {
-      const fromGraphql = await fetchContributorsFromGraphQL(owner, repo);
-      if (fromGraphql.length > 0) return fromGraphql;
-    } catch {
-      // Fall through to REST fallback for compatibility.
-    }
-
-    return githubFetch<import('../types/github').GitHubContributor[]>(`/repos/${owner}/${repo}/contributors`, {
+  getContributors: (owner: string, repo: string) =>
+    githubFetch<import('../types/github').GitHubContributor[]>(`/repos/${owner}/${repo}/contributors`, {
       params: { per_page: '30' },
-    });
-  },
+    }),
 
   getCommitActivity: (owner: string, repo: string) =>
     githubFetchWithRetry<import('../types/github').GitHubCommitActivity[]>(`/repos/${owner}/${repo}/stats/commit_activity`),

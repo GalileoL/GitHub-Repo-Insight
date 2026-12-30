@@ -69,6 +69,8 @@ interface EvalHash {
 }
 
 function parseJson<T>(raw: unknown): T | null {
+  // The Upstash client already JSON-parses hash values on read.
+  if (typeof raw === 'object' && raw !== null) return raw as T;
   if (typeof raw !== 'string') return null;
   try {
     return JSON.parse(raw) as T;

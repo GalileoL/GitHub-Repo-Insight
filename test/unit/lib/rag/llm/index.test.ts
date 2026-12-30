@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { buildContextText, buildMessagesFromContext, buildSources } from '../../../../../lib/rag/llm/index.js';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { buildContextText, buildMessagesFromContext, buildSources, getCompletionParams } from '../../../../../lib/rag/llm/index.js';
 import type { ScoredChunk } from '../../../../../lib/rag/types.js';
 
 describe('buildContextText', () => {
@@ -91,5 +91,24 @@ describe('buildSources', () => {
 
     expect(sources).toHaveLength(1);
     expect(sources[0].url).toBe('');
+  });
+});
+
+describe('getCompletionParams', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('omits temperature for Claude and leaves room for thinking', () => {
+    vi.stubEnv('LLM_PROVIDER', 'claude');
+    vi.stubEnv('LLM_MODEL', '');
+    const params = getCompletionParams(0.3, 1000);
+    expect(params.model).toBe('claude-sonnet-5-6');
+    expect(params).not.toHaveProperty('temperature');
+    expect(params.max_tokens).toBeGreaterThan(1000);
+  });
+
+  it('keeps existing options for other providers and honours LLM_MODEL', () => {
+    vi.stubEnv('LLM_PROVIDER', 'deepseek');
+    vi.stubEnv('LLM_MODEL', 'deepseek-flash');
+    expect(getCompletionParams(0.3, 1000)).toEqual({ model: 'deepseek-flash', max_tokens: 1000, temperature: 0.3 });
   });
 });
