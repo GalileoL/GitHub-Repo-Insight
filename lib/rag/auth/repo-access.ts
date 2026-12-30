@@ -8,7 +8,8 @@ export type RepoAccessResult =
  * Confirm the caller's own GitHub token can read a repository.
  *
  * The vector index is shared by all users, so every endpoint that reads from it
- * must call this first. Results are deliberately not
+ * must call this first. For private repos the token must also be able to read
+ * contents: a fine-grained token limited to metadata passes the repo lookup alone. Results are deliberately not
  * cached: a revoked collaborator loses access on the next request. Any
  * inconclusive answer from GitHub denies access.
  *
@@ -30,14 +31,17 @@ export async function checkRepoAccess(repo: string, token: string): Promise<Repo
     return { allowed: false, status: 404, error: 'Repository not found or you do not have access to it.' };
   }
 
-  try {
-    const res = await fetch(`${GITHUB_API}/repos/${repo}`, {
+  const get = (path: string) =>
+    fetch(`${GITHUB_API}/repos/${path}`, {
       headers: {
         Accept: 'application/vnd.github+json',
         Authorization: `Bearer ${token}`,
       },
       signal: AbortSignal.timeout(5000),
     });
+
+  try {
+    const res = await get(repo);
 
     if (res.status === 401) {
       return { allowed: false, status: 401, error: 'GitHub session expired. Please sign in again.' };
@@ -51,6 +55,18 @@ export async function checkRepoAccess(repo: string, token: string): Promise<Repo
     if (typeof body.full_name !== 'string' || typeof body.id !== 'number' || typeof body.private !== 'boolean') {
       return unavailable;
     }
+
+    if (body.private) {
+      const commits = await get(`${body.full_name}/commits?per_page=1`);
+      const rateLimited =
+        commits.headers.has('retry-after') || commits.headers.get('x-ratelimit-remaining') === '0';
+      if ((commits.status === 403 && !rateLimited) || commits.status === 404) {
+        return { allowed: false, status: 404, error: 'Repository not found or you do not have access to its contents.' };
+      }
+      // GitHub answers 409 for a repo without commits.
+      if (!commits.ok && commits.status !== 409) return unavailable;
+    }
+
     return {
       allowed: true,
       repo: body.full_name.toLowerCase(),

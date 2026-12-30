@@ -244,6 +244,22 @@ describe('useAskRepo requestId lifecycle', () => {
     expect(api!.streamingAnswer).toBe('cached answer');
   });
 
+  it('drops text still buffered from the previous answer when a new question is asked', async () => {
+    mockAskRepoStream.mockImplementation((_repo, question, _token, options) => {
+      if (question === 'First') options.onDelta?.('leftover', 1);
+      return new Promise(() => {});
+    });
+
+    await act(async () => {
+      api!.ask('First');
+      await flush();
+      api!.ask('Second');
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+
+    expect(api!.streamingAnswer).toBe('');
+  });
+
   it('aborts a running stream on unmount', async () => {
     let signal: AbortSignal | undefined;
     mockAskRepoStream.mockImplementation((_repo, _question, _token, options) => {

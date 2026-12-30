@@ -93,6 +93,7 @@ export function useAskRepo(repo: string, login: string) {
       const view = ++viewRef.current;
       if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
       retryTimerRef.current = null;
+      deltaBufferRef.current = '';
 
       // If we've recently asked the same question, return cached answer.
       const cached = getCachedAnswer(question);

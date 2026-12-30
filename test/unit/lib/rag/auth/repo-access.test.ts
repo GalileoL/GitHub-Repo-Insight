@@ -24,6 +24,22 @@ describe('checkRepoAccess', () => {
     expect(await checkRepoAccess('org/secret', 'tok')).toEqual({ allowed: true, repo: 'org/secret', indexKey: 'private:42' });
   });
 
+  it.each([
+    ['readable', new Response('[]'), { allowed: true, indexKey: 'private:42' }],
+    ['empty', new Response('{}', { status: 409 }), { allowed: true, indexKey: 'private:42' }],
+    ['metadata only', new Response('{}', { status: 403 }), { allowed: false, status: 404 }],
+    ['rate limited', new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '0' } }), { allowed: false, status: 503 }],
+    ['failing', new Response('{}', { status: 500 }), { allowed: false, status: 503 }],
+  ])('requires contents access to private repos (%s)', async (_name, commits, expected) => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ id: 42, full_name: 'org/secret', private: true }))
+      .mockResolvedValueOnce(commits);
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await checkRepoAccess('org/secret', 'tok')).toMatchObject(expected);
+    expect(fetchMock.mock.calls[1][0]).toBe('https://api.github.com/repos/org/secret/commits?per_page=1');
+  });
+
   it.each([[401, 401], [404, 404], [403, 503], [429, 503], [500, 503]])(
     'denies on GitHub %i with %i',
     async (upstream, status) => {
