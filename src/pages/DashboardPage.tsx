@@ -140,7 +140,7 @@ export default function DashboardPage() {
         <Suspense fallback={<ChartSkeleton variant="bar-list" className="h-auto" />}>
           <LanguageBreakdown
             data={languagesQuery.data}
-            loading={languagesQuery.isLoading}
+            loading={languagesQuery.isPending}
             error={languagesQuery.error}
           />
         </Suspense>
@@ -151,7 +151,7 @@ export default function DashboardPage() {
         <Suspense fallback={<ChartSkeleton variant="bar-list" className="h-auto" />}>
           <ContributorList
             data={contributorsQuery.data}
-            loading={contributorsQuery.isLoading}
+            loading={contributorsQuery.isPending}
             error={contributorsQuery.error}
           />
         </Suspense>
@@ -162,7 +162,7 @@ export default function DashboardPage() {
         <Suspense fallback={<ChartSkeleton variant="line-chart" />}>
           <CommitTrendChart
             data={commitActivityQuery.data?.trend}
-            loading={commitActivityQuery.isLoading}
+            loading={commitActivityQuery.isPending}
             error={commitActivityQuery.error}
           />
         </Suspense>
@@ -173,7 +173,7 @@ export default function DashboardPage() {
         <Suspense fallback={<ChartSkeleton variant="line-chart" />}>
           <IssuePrTrendChart
             data={issuesQuery.data}
-            loading={issuesQuery.isLoading}
+            loading={issuesQuery.isPending}
             error={issuesQuery.error}
           />
         </Suspense>
@@ -184,7 +184,7 @@ export default function DashboardPage() {
         <Suspense fallback={<ChartSkeleton variant="list" className="h-auto" />}>
           <ReleaseTimeline
             data={releasesQuery.data?.pages.flat()}
-            loading={releasesQuery.isLoading}
+            loading={releasesQuery.isPending}
             error={releasesQuery.error}
             hasNextPage={releasesQuery.hasNextPage}
             isFetchingNextPage={releasesQuery.isFetchingNextPage}
@@ -198,7 +198,7 @@ export default function DashboardPage() {
         <Suspense fallback={<ChartSkeleton variant="heatmap" className="h-auto" />}>
           <CommitHeatmap
             data={commitActivityQuery.data?.heatmap}
-            loading={commitActivityQuery.isLoading}
+            loading={commitActivityQuery.isPending}
             error={commitActivityQuery.error}
           />
         </Suspense>
@@ -206,7 +206,7 @@ export default function DashboardPage() {
     ),
   }), [languagesQuery, contributorsQuery, commitActivityQuery, issuesQuery, releasesQuery]);
 
-  if (repoQuery.isLoading) {
+  if (repoQuery.isPending) {
     return (
       <div className="mx-auto max-w-7xl space-y-4 px-4 pt-10 pb-16 sm:px-6 lg:px-8">
         <LoadingSkeleton className="h-52" />

@@ -108,7 +108,7 @@ function AskRepoPanelContent({ owner, repo }: AskRepoPanelProps) {
   );
 
   // Loading state for initial status check
-  if (status.isLoading) {
+  if (isLoggedIn && status.isPending) {
     return (
       <div className="space-y-8">
         {header}
