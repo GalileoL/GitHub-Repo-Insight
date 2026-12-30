@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import { ASK_HISTORY_PREFIX, removeLegacyAskStorage } from '../../../utils/private-storage';
 import type { Source } from '../types';
 
 export interface AskHistoryEntry {
@@ -9,16 +10,11 @@ export interface AskHistoryEntry {
   shareUrl?: string;
 }
 
-const STORAGE_KEY_PREFIX = 'rag-history:';
 const MAX_ENTRIES = 20;
 
-function getStorageKey(repo: string): string {
-  return `${STORAGE_KEY_PREFIX}${repo}`;
-}
-
-function loadHistory(repo: string): AskHistoryEntry[] {
+function loadHistory(storageKey: string): AskHistoryEntry[] {
   try {
-    const raw = localStorage.getItem(getStorageKey(repo));
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -27,12 +23,16 @@ function loadHistory(repo: string): AskHistoryEntry[] {
   }
 }
 
-function saveHistory(repo: string, entries: AskHistoryEntry[]): void {
-  localStorage.setItem(getStorageKey(repo), JSON.stringify(entries.slice(0, MAX_ENTRIES)));
+function saveHistory(storageKey: string, entries: AskHistoryEntry[]): void {
+  localStorage.setItem(storageKey, JSON.stringify(entries.slice(0, MAX_ENTRIES)));
 }
 
-export function useAskHistory(repo: string) {
-  const [history, setHistory] = useState<AskHistoryEntry[]>(() => loadHistory(repo));
+export function useAskHistory(repo: string, login: string) {
+  const storageKey = `${ASK_HISTORY_PREFIX}${login}:${repo}`;
+  const [history, setHistory] = useState<AskHistoryEntry[]>(() => {
+    removeLegacyAskStorage();
+    return loadHistory(storageKey);
+  });
 
   const addEntry = useCallback(
     (entry: AskHistoryEntry) => {
@@ -42,11 +42,11 @@ export function useAskHistory(repo: string) {
           (e) => e.question.trim().toLowerCase() !== entry.question.trim().toLowerCase(),
         );
         const next = [entry, ...deduped].slice(0, MAX_ENTRIES);
-        saveHistory(repo, next);
+        saveHistory(storageKey, next);
         return next;
       });
     },
-    [repo],
+    [storageKey],
   );
 
   const updateEntry = useCallback(
@@ -57,17 +57,17 @@ export function useAskHistory(repo: string) {
             ? { ...e, ...patch }
             : e,
         );
-        saveHistory(repo, next);
+        saveHistory(storageKey, next);
         return next;
       });
     },
-    [repo],
+    [storageKey],
   );
 
   const clearHistory = useCallback(() => {
-    localStorage.removeItem(getStorageKey(repo));
+    localStorage.removeItem(storageKey);
     setHistory([]);
-  }, [repo]);
+  }, [storageKey]);
 
   return { history, addEntry, updateEntry, clearHistory };
 }

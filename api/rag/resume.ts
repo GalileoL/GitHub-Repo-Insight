@@ -109,6 +109,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const { repo, indexKey } = access;
+  if (session.indexKey !== indexKey) {
+    // Another repo now has this name, or its visibility changed.
+    return res.status(404).json({ error: 'Stream session not found or expired' });
+  }
   const question = session.question;
   const hasSnapshot = typeof session.contextText === 'string' && Array.isArray(session.sources);
   const storedContextText = session.contextText ?? '';
@@ -198,6 +202,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       requestId,
       login: auth.login!,
       repo,
+      indexKey,
       question,
       createdAt: Date.now(),
       contextText,

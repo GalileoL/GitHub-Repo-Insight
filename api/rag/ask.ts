@@ -411,6 +411,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         requestId,
         login: auth.login!,
         repo,
+        indexKey,
         question,
         createdAt: Date.now(),
         contextText,

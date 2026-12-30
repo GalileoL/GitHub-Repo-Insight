@@ -272,6 +272,7 @@ type StreamSession = {
   requestId: string;
   login: string;
   repo: string;
+  indexKey: string;
   question: string;
   createdAt: number; // ms
   lastSeq?: number;
@@ -285,6 +286,7 @@ type StreamSessionSnapshot = {
   requestId: string;
   login: string;
   repo: string;
+  indexKey: string;
   question: string;
   createdAt: number; // ms
   contextText?: string;
@@ -320,6 +322,7 @@ export async function setStreamSession(
     requestId: session.requestId,
     login: session.login,
     repo: session.repo,
+    indexKey: session.indexKey,
     question: session.question,
     createdAt: session.createdAt,
     contextText: session.contextText,

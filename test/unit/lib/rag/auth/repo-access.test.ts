@@ -12,14 +12,14 @@ describe('checkRepoAccess', () => {
 
   it("checks with the caller's token and returns the canonical name", async () => {
     const fetchMock = stubGitHub(200, { id: 1, full_name: 'React/React', private: false });
-    expect(await checkRepoAccess('facebook/react', 'tok')).toEqual({ allowed: true, repo: 'react/react', indexKey: 'react/react' });
+    expect(await checkRepoAccess('facebook/react', 'tok')).toEqual({ allowed: true, repo: 'react/react', indexKey: 'public:1' });
     expect(fetchMock).toHaveBeenCalledWith(
       'https://api.github.com/repos/facebook/react',
       expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer tok' }) }),
     );
   });
 
-  it('keys private repos by ID so renames and visibility changes cannot expose them', async () => {
+  it('keys repos by visibility and ID so renames and visibility changes cannot expose them', async () => {
     stubGitHub(200, { id: 42, full_name: 'org/secret', private: true });
     expect(await checkRepoAccess('org/secret', 'tok')).toEqual({ allowed: true, repo: 'org/secret', indexKey: 'private:42' });
   });

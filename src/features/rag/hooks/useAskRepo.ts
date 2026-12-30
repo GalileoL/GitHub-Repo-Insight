@@ -1,41 +1,24 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { askRepoStream, submitEvalFeedback } from '../api/rag';
+import { ASK_CACHE_PREFIX, removeStoredByPrefix } from '../../../utils/private-storage';
 import { useAskHistory } from './useAskHistory';
 import type { Source } from '../types';
 
 export type StreamStatus = 'idle' | 'connecting' | 'streaming' | 'reconnecting' | 'done' | 'cancelled' | 'error';
 
-export function useAskRepo(repo: string) {
+/** `login` keeps one user's private answers away from the next user of the same browser. */
+export function useAskRepo(repo: string, login: string) {
   const [streamingAnswer, setStreamingAnswer] = useState('');
   const [previousAnswer, setPreviousAnswer] = useState<string | null>(null);
   const [sources, setSources] = useState<Source[]>([]);
   const [streamStatus, setStreamStatus] = useState<StreamStatus>('idle');
   const [streamError, setStreamError] = useState<string | null>(null);
 
-  const makeCacheKey = (question: string) => {
-    const hash = question
-      .split('')
-      .reduce((h, ch) => ((h << 5) - h + ch.charCodeAt(0)) | 0, 0)
-      .toString(36);
-    return `rag-cache:${repo}:${hash}`;
-  };
+  const cachePrefix = `${ASK_CACHE_PREFIX}${login}:${repo}:`;
+  const makeCacheKey = (question: string) => `${cachePrefix}${question}`;
 
-  const clearRepoAnswerCache = useCallback(() => {
-    try {
-      const prefix = `rag-cache:${repo}:`;
-      const keysToRemove: string[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key?.startsWith(prefix)) {
-          keysToRemove.push(key);
-        }
-      }
-      keysToRemove.forEach((key) => localStorage.removeItem(key));
-    } catch {
-      // ignore localStorage access issues
-    }
-  }, [repo]);
+  const clearRepoAnswerCache = useCallback(() => removeStoredByPrefix([cachePrefix]), [cachePrefix]);
 
   const getCachedAnswer = (question: string) => {
     try {
@@ -74,7 +57,13 @@ export function useAskRepo(repo: string) {
   const streamCompletedRef = useRef(false);
   const retryCountRef = useRef(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const { history, addEntry, updateEntry, clearHistory } = useAskHistory(repo);
+  const { history, addEntry, updateEntry, clearHistory } = useAskHistory(repo, login);
+
+  // Signing out unmounts this hook; a stream left running would store its answer afterwards.
+  useEffect(() => () => {
+    abortControllerRef.current?.abort();
+    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+  }, []);
 
   const clearAllHistory = useCallback(() => {
     clearHistory();

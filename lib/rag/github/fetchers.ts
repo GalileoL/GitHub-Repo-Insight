@@ -46,7 +46,7 @@ interface GraphQLReleaseNode {
   name: string | null;
   body: string | null;
   url: string;
-  publishedAt: string;
+  publishedAt: string | null;
   isPrerelease: boolean;
 }
 
@@ -273,7 +273,7 @@ function mapPullNode(node: GraphQLPullNode): RawPull {
   };
 }
 
-function mapReleaseNode(node: GraphQLReleaseNode): RawRelease {
+function mapReleaseNode(node: GraphQLReleaseNode & { publishedAt: string }): RawRelease {
   return {
     tag_name: node.tagName,
     name: node.name,
@@ -352,7 +352,10 @@ async function fetchRepoDataWithGraphQL(repo: string, token?: string): Promise<R
     ...collectNodes(repository.pullsUpdated?.nodes).map(mapPullNode),
   ]);
 
-  const releases = collectNodes(repository.releases?.nodes).map(mapReleaseNode);
+  const releases = collectNodes(repository.releases?.nodes)
+    // Drafts, visible to users with push access, have no publication date.
+    .filter((node): node is GraphQLReleaseNode & { publishedAt: string } => node.publishedAt !== null)
+    .map(mapReleaseNode);
   const commits = collectNodes(repository.defaultBranchRef?.target?.history?.nodes).map(mapCommitNode);
 
   return {
@@ -517,7 +520,11 @@ async function fetchPulls(repo: string, token?: string): Promise<RawPull[]> {
 }
 
 async function fetchReleases(repo: string, token?: string): Promise<RawRelease[]> {
-  return ghFetch<RawRelease[]>(`/repos/${repo}/releases?per_page=20`, token);
+  const releases = await ghFetch<(Omit<RawRelease, 'published_at'> & { published_at: string | null })[]>(
+    `/repos/${repo}/releases?per_page=20`,
+    token,
+  );
+  return releases.filter((release): release is RawRelease => release.published_at !== null);
 }
 
 interface GitHubCommitItem {

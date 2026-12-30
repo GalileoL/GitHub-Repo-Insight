@@ -1,7 +1,9 @@
 import { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../store/auth';
 import { useThemeStore, type ThemeMode } from '../../store/theme';
+import { clearPrivateStorage } from '../../utils/private-storage';
 
 const themeOptions: { value: ThemeMode; label: string; icon: React.ReactNode }[] = [
   {
@@ -57,6 +59,7 @@ export function Navbar() {
   const [open, setOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const isAuthenticated = !!user;
 
   useEffect(() => {
@@ -74,6 +77,8 @@ export function Navbar() {
       // Ignore logout network errors; clear local auth state regardless.
     }
     logout();
+    clearPrivateStorage();
+    queryClient.clear();
     navigate('/');
   };
 

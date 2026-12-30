@@ -110,6 +110,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       metadata: { ...chunk.metadata, repo: indexKey },
     }));
 
+    // 3. Generate embeddings
+    const embeddings = await embedTexts(chunks.map((c) => c.content));
+
+    // The fetches above address the repo by name. If it was renamed, replaced or
+    // changed visibility meanwhile, this content must not be stored under the old key.
+    const current = await checkRepoAccess(repo, githubToken);
+    if (!current.allowed) {
+      return res.status(current.status).json({ error: current.error });
+    }
+    if (current.indexKey !== indexKey || current.repo !== repo) {
+      return res.status(409).json({ error: 'The repository changed while it was being indexed. Please try again.' });
+    }
+
+    // 4. Delete old chunks for this repo (re-index)
+    await deleteRepoChunks(indexKey);
+
     if (chunks.length === 0) {
       await setRepoChunkCount(indexKey, 0);
       return res.status(200).json({
@@ -121,13 +137,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         message: 'No data to index',
       });
     }
-
-    // 3. Generate embeddings
-    const texts = chunks.map((c) => c.content);
-    const embeddings = await embedTexts(texts);
-
-    // 4. Delete old chunks for this repo (re-index)
-    await deleteRepoChunks(indexKey);
 
     // 5. Upsert new chunks
     await upsertChunks(chunks, embeddings);

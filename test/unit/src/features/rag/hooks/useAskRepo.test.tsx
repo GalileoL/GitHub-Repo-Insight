@@ -16,6 +16,7 @@ vi.mock('../../../../../../src/features/rag/api/rag.js', () => ({
   submitEvalFeedback: mockSubmitEvalFeedback,
 }));
 
+import { clearPrivateStorage } from '../../../../../../src/utils/private-storage.js';
 import { useAskRepo } from '../../../../../../src/features/rag/hooks/useAskRepo.js';
 
 type HookApi = ReturnType<typeof useAskRepo>;
@@ -43,7 +44,7 @@ describe('useAskRepo requestId lifecycle', () => {
     vi.clearAllMocks();
 
     function Harness() {
-      api = useAskRepo('owner/repo');
+      api = useAskRepo('owner/repo', 'alice');
       return null;
     }
 
@@ -128,5 +129,63 @@ describe('useAskRepo requestId lifecycle', () => {
 
     expect(mockAskRepoStream).toHaveBeenCalledTimes(1);
     expect(mockSubmitEvalFeedback).not.toHaveBeenCalled();
+  });
+
+  it('stores answers and history under the login and removes them on sign-out', async () => {
+    mockAskRepoStream.mockImplementation(async (_repo, _question, _token, options) => {
+      options.onDelta?.('private answer', 1);
+      options.onSources?.([]);
+      options.onStatus?.('done');
+    });
+
+    await act(async () => {
+      api!.ask('Secret?');
+      await flush();
+    });
+
+    const keys = Object.keys(localStorage);
+    expect(keys).toContain('ask-history:alice:owner/repo');
+    expect(keys).toContain('ask-cache:alice:owner/repo:Secret?');
+
+    localStorage.setItem('theme-mode', 'dark');
+    localStorage.setItem('rag-history:owner/repo', '[]');
+    clearPrivateStorage();
+    expect(Object.keys(localStorage)).toEqual(['theme-mode']);
+  });
+
+  it('aborts a running stream on unmount', async () => {
+    let signal: AbortSignal | undefined;
+    mockAskRepoStream.mockImplementation((_repo, _question, _token, options) => {
+      signal = options.signal;
+      return new Promise(() => {});
+    });
+
+    await act(async () => {
+      api!.ask('Secret?');
+      await flush();
+    });
+    expect(signal?.aborted).toBe(false);
+
+    await act(async () => {
+      root.render(null);
+      await flush();
+    });
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('does not reuse an answer for a question that only shares a hash', async () => {
+    mockAskRepoStream.mockImplementation(async (_repo, question, _token, options) => {
+      options.onDelta?.(`answer to ${question}`, 1);
+      options.onStatus?.('done');
+    });
+
+    for (const question of ['Where is Aa?', 'Where is BB?']) {
+      await act(async () => {
+        api!.ask(question);
+        await flush();
+      });
+    }
+
+    expect(api!.streamingAnswer).toBe('answer to Where is BB?');
   });
 });

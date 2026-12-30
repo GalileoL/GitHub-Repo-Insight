@@ -7,16 +7,17 @@ export type RepoAccessResult =
 /**
  * Confirm the caller's own GitHub token can read a repository.
  *
- * The vector index is shared by all users and keyed only by repo name, so every
- * endpoint that reads from it must call this first. Results are deliberately not
+ * The vector index is shared by all users, so every endpoint that reads from it
+ * must call this first. Results are deliberately not
  * cached: a revoked collaborator loses access on the next request. Any
  * inconclusive answer from GitHub denies access.
  *
  * `repo` is GitHub's canonical lowercase name, for GitHub requests and display.
- * `indexKey` identifies the repo in the vector index and chunk-count cache. Private
- * repos are keyed by immutable ID, apart from public names: content indexed while a
- * repo was private stays unreachable if it later becomes public, or if another repo
- * takes over its name.
+ * `indexKey` identifies the repo in the vector index, chunk-count cache and stream
+ * sessions. It combines visibility with the immutable repo ID, so content indexed
+ * while a repo was private stays unreachable if it later becomes public or if
+ * another repo takes over its name. Names contain a slash and keys do not, so
+ * entries from before this scheme, which used the name, are never read.
  */
 export async function checkRepoAccess(repo: string, token: string): Promise<RepoAccessResult> {
   const unavailable: RepoAccessResult = {
@@ -50,8 +51,11 @@ export async function checkRepoAccess(repo: string, token: string): Promise<Repo
     if (typeof body.full_name !== 'string' || typeof body.id !== 'number' || typeof body.private !== 'boolean') {
       return unavailable;
     }
-    const name = body.full_name.toLowerCase();
-    return { allowed: true, repo: name, indexKey: body.private ? `private:${body.id}` : name };
+    return {
+      allowed: true,
+      repo: body.full_name.toLowerCase(),
+      indexKey: `${body.private ? 'private' : 'public'}:${body.id}`,
+    };
   } catch {
     return unavailable;
   }

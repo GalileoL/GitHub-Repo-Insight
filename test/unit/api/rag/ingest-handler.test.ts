@@ -170,4 +170,39 @@ describe('api/rag/ingest handler', () => {
       expect.objectContaining({ id: 'private:42:readme:0', metadata: expect.objectContaining({ repo: 'private:42' }) }),
     ]);
   });
+
+  it.each([
+    [{ allowed: true, repo: 'org/product', indexKey: 'private:42' }, 409],
+    [{ allowed: false, status: 404, error: 'denied' }, 404],
+  ])('stores nothing if the repo changes during ingestion', async (current, status) => {
+    mocks.checkRepoAccess
+      .mockResolvedValueOnce({ allowed: true, repo: 'org/product', indexKey: 'public:42' })
+      .mockResolvedValueOnce(current);
+    mocks.fetchRepoSourceFiles.mockResolvedValue({ files: [], headSha: 'sha' });
+    mocks.chunkRepoData.mockReturnValue([
+      { id: 'org/product:readme:0', content: 'x', metadata: { repo: 'org/product', type: 'readme' } },
+    ]);
+    mocks.embedTexts.mockResolvedValue([[1]]);
+    const res = createMockRes();
+
+    await handler({ method: 'POST', body: { repo: 'org/product' } } as never, res as never);
+
+    expect(res.statusCode).toBe(status);
+    expect(mocks.deleteRepoChunks).not.toHaveBeenCalled();
+    expect(mocks.upsertChunks).not.toHaveBeenCalled();
+    expect(mocks.setRepoChunkCount).not.toHaveBeenCalled();
+  });
+
+  it('removes old chunks when a repo no longer has anything to index', async () => {
+    mocks.fetchRepoSourceFiles.mockResolvedValue({ files: [], headSha: 'sha' });
+    mocks.chunkRepoData.mockReturnValue([]);
+    mocks.embedTexts.mockResolvedValue([]);
+    const res = createMockRes();
+
+    await handler({ method: 'POST', body: { repo: 'owner/repo' } } as never, res as never);
+
+    expect(res.statusCode).toBe(200);
+    expect(mocks.deleteRepoChunks).toHaveBeenCalledWith('owner/repo');
+    expect(mocks.setRepoChunkCount).toHaveBeenCalledWith('owner/repo', 0);
+  });
 });
