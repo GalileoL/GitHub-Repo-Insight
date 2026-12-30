@@ -42,9 +42,9 @@ export default function HomePage() {
               <ArrowUpRight className="size-4 text-text-muted" strokeWidth={1.5} aria-hidden="true" />
             </Link>
           </h2>
-          <p className="text-[13px] leading-5 text-text-muted tabular-nums">{total} commits, January to December 2026</p>
+          <p className="text-[13px] leading-5 text-text-muted tabular-nums">{total} commits, January 1 to December 30, 2026</p>
         </div>
-        <ContributionGrid data={REACT_ACTIVITY} label={`Calendar of ${total} commits to facebook/react in 2026`} />
+        <ContributionGrid data={REACT_ACTIVITY} label={`Calendar of ${total} commits to facebook/react from January 1 to December 30, 2026`} />
       </section>
 
       <div className="mt-12 flex flex-col gap-12 lg:flex-row lg:gap-16">

@@ -1,6 +1,9 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc';
 import type { HeatmapData } from '../../utils/transformers';
+
+dayjs.extend(utc);
 
 const DAYS = ['', 'Mon', '', 'Wed', '', 'Fri', ''];
 const LEVELS = ['--heatmap-empty', '--heatmap-l1', '--heatmap-l2', '--heatmap-l3', '--heatmap-l4'];
@@ -25,12 +28,14 @@ export function ContributionGrid({ data, label }: ContributionGridProps) {
     const counts = new Map(data.map((d) => [d.date, d.count]));
     const dates = data.map((d) => d.date).sort();
     const max = Math.max(...data.map((d) => d.count), 1);
-    const last = dayjs(dates[dates.length - 1]);
+    // Dates only, so count in UTC: in local time a clock change at midnight can lose a week.
+    const last = dayjs.utc(dates[dates.length - 1]);
 
-    const weeks: Array<Array<{ date: string; title: string; level: number }>> = [];
+    // null is a day outside the data, which stays blank.
+    const weeks: Array<Array<{ date: string; title: string; level: number } | null>> = [];
     const months: Array<{ label: string; column: number }> = [];
 
-    for (let start = dayjs(dates[0]).startOf('week'); !start.isAfter(last); start = start.add(1, 'week')) {
+    for (let start = dayjs.utc(dates[0]).startOf('week'); !start.isAfter(last); start = start.add(1, 'week')) {
       const previous = weeks.length > 0 ? start.subtract(1, 'week').month() : -1;
       if (start.month() !== previous) {
         months.push({ label: start.format('MMM'), column: weeks.length + 1 });
@@ -39,6 +44,7 @@ export function ContributionGrid({ data, label }: ContributionGridProps) {
         DAYS.map((_, day) => {
           const date = start.add(day, 'day');
           const key = date.format('YYYY-MM-DD');
+          if (key < dates[0] || key > dates[dates.length - 1]) return null;
           const count = counts.get(key) ?? 0;
           return {
             date: key,
@@ -84,15 +90,17 @@ export function ContributionGrid({ data, label }: ContributionGridProps) {
               ))}
             </div>
             <div className="grid gap-[3px]" style={columns}>
-              {weeks.map((week) => (
-                <div key={week[0].date} className="grid gap-[3px]">
-                  {week.map((cell) => (
+              {weeks.map((week, column) => (
+                <div key={column} className="grid gap-[3px]">
+                  {week.map((cell, day) => cell ? (
                     <div
                       key={cell.date}
                       title={cell.title}
                       className="aspect-square rounded-[2px] hover:outline hover:outline-text-muted"
                       style={{ backgroundColor: `var(${LEVELS[cell.level]})` }}
                     />
+                  ) : (
+                    <div key={day} className="aspect-square" />
                   ))}
                 </div>
               ))}

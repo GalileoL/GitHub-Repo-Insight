@@ -35,7 +35,7 @@ Keep it up to date when architecture, APIs, or conventions change.
   - ECharts reads colors from `--chart-*` through `chartColors()` and only parses the comma form of `rgba()`
   - Dashboard cards wrap by the starting widths in `CARD_SIZES`, so any saved order fills its rows
   - `src/router/index.tsx`: unknown paths render `NotFoundPage` in the layout; the root `errorElement` (`RouteErrorPage`) covers render errors and failed page chunks, so it must not depend on stores or lazy code
-  - The home page calendar is a saved copy of real data in `src/constants/react-activity.ts` (2026, no API call)
+  - The home page calendar is a saved copy of real data in `src/constants/react-activity.ts` (2026-01-01 to 2026-12-30, no API call); `ContributionGrid` leaves days outside its data blank
 - Ask Repo flow:
   - `AskRepoPanel` checks index status (`/api/rag/status`)
   - User signs in via `/api/auth/start` (served by `api/auth/[action].ts`, server-generated state + PKCE), callback exchanges code at `/api/auth/github`
