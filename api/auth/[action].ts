@@ -11,8 +11,9 @@ import {
 import {
   clearGitHubSession,
   establishGitHubSession,
-  getSessionUser,
+  getActiveSessionUser,
   logAuthEvent,
+  RENEWAL_COOKIE_PREFIX,
 } from '../../lib/rag/auth/index.js';
 
 const OAUTH_FLOW_COOKIE = 'gh_oauth_flow';
@@ -201,6 +202,10 @@ async function handleGithub(req: VercelRequest, res: VercelResponse) {
     }
 
     await establishGitHubSession(res, data, user);
+    // Refreshed tokens of earlier sessions are of no more use.
+    for (const name of Object.keys(parseCookieHeader(req.headers.cookie))) {
+      if (name.startsWith(RENEWAL_COOKIE_PREFIX)) appendSetCookie(res, buildClearCookie(name));
+    }
     appendSetCookie(res, buildClearCookie(OAUTH_FLOW_COOKIE));
     logAuthEvent(req, 'login', { login: user.login });
 
@@ -223,7 +228,7 @@ async function handleSession(req: VercelRequest, res: VercelResponse) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const user = getSessionUser(req);
+  const user = await getActiveSessionUser(req, res);
   if (!user) {
     return res.status(200).json({ authenticated: false, user: null });
   }

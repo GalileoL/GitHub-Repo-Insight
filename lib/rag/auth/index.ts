@@ -9,6 +9,7 @@ import {
   randomUrlSafeString,
   verifySignedPayload,
 } from './cookies.js';
+import { parsePositiveSeconds, refreshOnce, type RefreshedTokens } from './refresh.js';
 
 type AuthAuditEvent =
   | 'login'
@@ -67,6 +68,15 @@ export function _resetRedis(): void {
 
 const GITHUB_SESSION_COOKIE = 'gh_app_session';
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
+/**
+ * A refresh writes only this cookie, named after its own session. The session cookie is written at
+ * sign-in, sign-out and by the quick session check, so a slow response cannot replace a newer sign-in.
+ */
+export const RENEWAL_COOKIE_PREFIX = 'gh_app_tokens_';
+
+type SessionRenewal = { sid: string } & (RefreshedTokens | { ended: true });
+
+const sessionKey = (payload: GitHubSessionPayload) => payload.sessionId ?? `${payload.userId}-${payload.issuedAt}`;
 
 interface GitHubSessionPayload {
   sessionId?: string;
@@ -107,34 +117,41 @@ export interface AuthenticatedRequestResult extends AuthResult {
   token?: string;
 }
 
-function getGitHubAppClientId(): string {
-  return process.env.GITHUB_APP_CLIENT_ID || '';
-}
-
-function getGitHubAppClientSecret(): string {
-  return process.env.GITHUB_APP_CLIENT_SECRET || '';
-}
-
-function parsePositiveSeconds(value: unknown): number | undefined {
-  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return Math.floor(value);
-  if (typeof value === 'string') {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed) && parsed > 0) return Math.floor(parsed);
-  }
-  return undefined;
-}
-
 function extractBearerToken(headerValue: string | undefined): string | undefined {
   const token = (headerValue ?? '').replace(/^Bearer\s+/i, '').trim();
   return token || undefined;
 }
 
-function parseSessionCookie(req: VercelRequest): GitHubSessionPayload | null {
+function parseSignInCookie(req: VercelRequest): GitHubSessionPayload | null {
   const cookies = parseCookieHeader(req.headers.cookie);
   const payload = verifySignedPayload<GitHubSessionPayload>(cookies[GITHUB_SESSION_COOKIE]);
   if (!payload) return null;
   if (!payload.token || !payload.login || !payload.userId || !payload.avatarUrl) return null;
   if (!Number.isFinite(payload.issuedAt) || payload.issuedAt <= 0) return null;
+  return payload;
+}
+
+function readRenewal(req: VercelRequest, session: GitHubSessionPayload): SessionRenewal | null {
+  const cookies = parseCookieHeader(req.headers.cookie);
+  const renewal = verifySignedPayload<SessionRenewal>(cookies[RENEWAL_COOKIE_PREFIX + sessionKey(session)]);
+  return renewal?.sid === sessionKey(session) ? renewal : null;
+}
+
+/** The session with the tokens of its latest refresh. */
+function parseSessionCookie(req: VercelRequest): GitHubSessionPayload | null {
+  const signedIn = parseSignInCookie(req);
+  if (!signedIn) return null;
+  const renewal = readRenewal(req, signedIn);
+  if (renewal && 'ended' in renewal) return null;
+  const payload: GitHubSessionPayload = renewal
+    ? {
+        ...signedIn,
+        token: renewal.token,
+        refreshToken: renewal.refreshToken ?? signedIn.refreshToken,
+        tokenExpiresAt: renewal.tokenExpiresAt ?? signedIn.tokenExpiresAt,
+        refreshTokenExpiresAt: renewal.refreshTokenExpiresAt ?? signedIn.refreshTokenExpiresAt,
+      }
+    : signedIn;
 
   if (payload.refreshTokenExpiresAt && Date.now() > payload.refreshTokenExpiresAt) {
     return null;
@@ -197,8 +214,14 @@ function setSessionCookie(res: VercelResponse, payload: GitHubSessionPayload): v
   appendSetCookie(res, buildSetCookie(GITHUB_SESSION_COOKIE, signed, SESSION_MAX_AGE_SECONDS));
 }
 
+function setRenewalCookie(res: VercelResponse, renewal: SessionRenewal): void {
+  const signed = createSignedPayload({ ...renewal });
+  appendSetCookie(res, buildSetCookie(RENEWAL_COOKIE_PREFIX + renewal.sid, signed, SESSION_MAX_AGE_SECONDS));
+}
+
 export async function clearGitHubSession(req: VercelRequest, res: VercelResponse): Promise<void> {
-  const payload = parseSessionCookie(req);
+  const payload = parseSignInCookie(req);
+  if (payload) appendSetCookie(res, buildClearCookie(RENEWAL_COOKIE_PREFIX + sessionKey(payload)));
   if (payload?.sessionId) {
     try {
       await revokeSession(payload.sessionId);
@@ -218,6 +241,15 @@ export function getSessionUser(req: VercelRequest): SessionUser | null {
     id: payload.userId,
     avatar_url: payload.avatarUrl,
   };
+}
+
+/** Like `getSessionUser`, but a signed-out or revoked session does not count. */
+export async function getActiveSessionUser(req: VercelRequest, res: VercelResponse): Promise<SessionUser | null> {
+  const payload = parseSessionCookie(req);
+  if (!payload || (await isSessionRevoked(payload))) return null;
+  // Keeps a session that is in use from expiring: refreshes do not extend the session cookie.
+  if (readRenewal(req, payload)) setSessionCookie(res, payload);
+  return getSessionUser(req);
 }
 
 interface OAuthTokenExchangeResponse {
@@ -255,31 +287,6 @@ export async function establishGitHubSession(
   setSessionCookie(res, payload);
 }
 
-async function refreshGitHubAccessToken(refreshToken: string): Promise<OAuthTokenExchangeResponse | null> {
-  const clientId = getGitHubAppClientId();
-  const clientSecret = getGitHubAppClientSecret();
-  if (!clientId || !clientSecret) return null;
-
-  const response = await fetch('https://github.com/login/oauth/access_token', {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      client_id: clientId,
-      client_secret: clientSecret,
-      grant_type: 'refresh_token',
-      refresh_token: refreshToken,
-    }),
-  });
-
-  if (!response.ok) return null;
-  const body = (await response.json()) as OAuthTokenExchangeResponse & { error?: string };
-  if (body.error || !body.access_token) return null;
-  return body;
-}
-
 function shouldAttemptRefresh(payload: GitHubSessionPayload): boolean {
   if (!payload.refreshToken) return false;
   if (!payload.tokenExpiresAt) return false;
@@ -294,8 +301,8 @@ export async function getGitHubAccessToken(req: VercelRequest, res: VercelRespon
   if (!session) return undefined;
 
   if (await isSessionRevoked(session)) {
+    // No cookie is cleared: this response may arrive after a newer sign-in.
     logAuthEvent(req, 'session_revoked', { login: session.login, sessionId: session.sessionId });
-    await clearGitHubSession(req, res);
     return undefined;
   }
 
@@ -303,33 +310,27 @@ export async function getGitHubAccessToken(req: VercelRequest, res: VercelRespon
     return session.token;
   }
 
-  const refreshed = await refreshGitHubAccessToken(session.refreshToken!);
-  if (!refreshed?.access_token) {
-    logAuthEvent(req, 'token_refresh_failed', { login: session.login, sessionId: session.sessionId });
-    if (session.tokenExpiresAt && Date.now() > session.tokenExpiresAt) {
-      await clearGitHubSession(req, res);
-      return undefined;
-    }
-    return session.token;
+  const outcome = await refreshOnce(getRedis(), session.refreshToken!);
+
+  // A sign-out or revocation that happened during the refresh wins: write no cookie and hand out no token.
+  if (await isSessionRevoked(session)) return undefined;
+
+  if (outcome.kind !== 'ok') {
+    logAuthEvent(req, 'token_refresh_failed', {
+      login: session.login,
+      sessionId: session.sessionId,
+      detail: outcome.kind,
+    });
+    if (!session.tokenExpiresAt || Date.now() <= session.tokenExpiresAt) return session.token;
+    // The ID is not revoked: that would also end a session that another request renewed.
+    if (outcome.kind === 'rejected') setRenewalCookie(res, { sid: sessionKey(session), ended: true });
+    return undefined;
   }
 
-  const now = Date.now();
-  const expiresIn = parsePositiveSeconds(refreshed.expires_in);
-  const refreshExpiresIn = parsePositiveSeconds(refreshed.refresh_token_expires_in);
-  const nextSession: GitHubSessionPayload = {
-    ...session,
-    token: refreshed.access_token,
-    refreshToken: refreshed.refresh_token ?? session.refreshToken,
-    tokenExpiresAt: expiresIn ? now + expiresIn * 1000 : session.tokenExpiresAt,
-    refreshTokenExpiresAt: refreshExpiresIn
-      ? now + refreshExpiresIn * 1000
-      : session.refreshTokenExpiresAt,
-    issuedAt: now,
-  };
-
   logAuthEvent(req, 'token_refresh', { login: session.login, sessionId: session.sessionId });
-  setSessionCookie(res, nextSession);
-  return nextSession.token;
+  // `issuedAt` is not renewed, so "revoke all sessions" still covers this session.
+  setRenewalCookie(res, { sid: sessionKey(session), ...outcome.tokens });
+  return outcome.tokens.token;
 }
 
 /** Cache TTL for verified tokens (seconds). */
