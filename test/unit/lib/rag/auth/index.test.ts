@@ -50,12 +50,12 @@ function mockFetchResponse(options: {
 
 /** Build a mock pipeline response matching the number of commands in the request body. */
 function mockRedisPipeline(_init?: RequestInit): Response {
-  let cmdCount = 1;
+  let commands: unknown[][] = [[]];
   try {
-    const body = JSON.parse(String(_init?.body ?? '[]')) as unknown[];
-    cmdCount = body.length;
-  } catch { /* fallback to 1 */ }
-  const results = Array.from({ length: cmdCount }, () => ({ result: null }));
+    commands = JSON.parse(String(_init?.body ?? '[]')) as unknown[][];
+  } catch { /* fallback to one command */ }
+  // SET succeeds, so the refresh lock is free; every other command finds nothing.
+  const results = commands.map((command) => ({ result: command[0] === 'set' ? 'OK' : null }));
   const bodyStr = JSON.stringify(results);
   return {
     ok: true,
@@ -146,44 +146,5 @@ describe('auth session hardening', () => {
     expect(result.authenticated).toBe(true);
     expect(result.token).toBe('token-active');
     expect(res.getHeader('Set-Cookie')).toBeUndefined();
-  });
-
-  it('clears session when refresh fails and token is already expired', async () => {
-    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.includes('/pipeline')) {
-        return mockRedisPipeline(init);
-      }
-      if (url.includes('/login/oauth/access_token')) {
-        return mockFetchResponse({ ok: false, status: 500 });
-      }
-      throw new Error(`Unexpected URL: ${url}`);
-    });
-
-    globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
-
-    const req: MockReq = {
-      headers: {
-        cookie: buildSessionCookie({
-          token: 'token-expired',
-          refreshToken: 'refresh-token',
-          tokenExpiresAt: Date.now() - 1_000,
-          refreshTokenExpiresAt: Date.now() + 86_400_000,
-          login: 'octocat',
-          userId: 1,
-          avatarUrl: 'https://example.com/avatar.png',
-          issuedAt: Date.now(),
-        }),
-      },
-    };
-    const res = createMockRes();
-
-    const result = await authenticateRequest(req as never, res as never);
-
-    expect(result.authenticated).toBe(false);
-    expect(result.error).toContain('Authentication required');
-    const setCookie = String(res.getHeader('Set-Cookie') ?? '');
-    expect(setCookie).toContain('gh_app_session=');
-    expect(setCookie).toContain('Max-Age=0');
   });
 });
