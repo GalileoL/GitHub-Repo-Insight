@@ -7,8 +7,11 @@ import { createSignedPayload, randomUrlSafeString, verifySignedPayload } from '.
  * One request (on any instance) takes a Redis lock and refreshes; the others use its result.
  */
 
-/** How long the result stays available to requests that still carry the old cookie. */
-const RESULT_TTL_SECONDS = 120;
+/**
+ * How long the result stays available to requests that still carry the old cookie. A long indexing
+ * run only delivers the new cookie when it responds, so this outlasts any request.
+ */
+const RESULT_TTL_SECONDS = 15 * 60;
 /** Longer than a holder can spend asking GitHub, so a live holder keeps its lock. */
 const LOCK_TTL_SECONDS = 15;
 const GITHUB_TIMEOUT_MS = 8_000;

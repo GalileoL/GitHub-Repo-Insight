@@ -32,6 +32,7 @@ vi.mock('@upstash/redis', () => ({
   },
 }));
 
+import authHandler from '../../../../../api/auth/[action].js';
 import { createSignedPayload, verifySignedPayload } from '../../../../../lib/rag/auth/cookies.js';
 import {
   _resetRedis,
@@ -183,6 +184,39 @@ describe('GitHub access token refresh', () => {
     expect(ended(res)).toBe(false);
   });
 
+  it('still shares the result while the request that refreshed is running minutes later', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { fetchMock, release } = github();
+    release();
+    const payload = session();
+    await getGitHubAccessToken(request(payload), response());
+    vi.setSystemTime(Date.now() + 14 * 60_000);
+
+    expect(await getGitHubAccessToken(request(payload), response())).toBe('new-access-secret');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the refreshed tokens of earlier sessions at sign-in, keeping the new session', async () => {
+    const flow = createSignedPayload({ state: 's', codeVerifier: 'v', returnTo: '/', createdAt: Date.now() });
+    answer(async () => Response.json({ access_token: 't', login: 'hubot', id: 2, avatar_url: 'a.png' }));
+    const req = {
+      method: 'POST',
+      query: { action: 'github' },
+      body: { code: 'c', state: 's' },
+      headers: { host: 'localhost:3000', cookie: `gh_oauth_flow=${flow}; gh_app_tokens_sid-1=old` },
+      socket: {},
+    };
+    const res = response() as Res & Record<string, unknown>;
+    res.status = () => res;
+    res.json = () => res;
+
+    await authHandler(req as never, res as never);
+
+    const cookies = cookiesOf(res);
+    expect(cookies.find((c) => c.startsWith('gh_app_tokens_sid-1='))).toContain('Max-Age=0');
+    expect(cookies.find((c) => c.startsWith('gh_app_session='))).toContain('Max-Age=2592000');
+  });
+
   it('stores the shared tokens encrypted and briefly, and never logs them', async () => {
     github().release();
 
@@ -193,7 +227,7 @@ describe('GitHub access token refresh', () => {
     for (const secret of ['new-access-secret', 'new-refresh-secret', 'old-access-secret', 'old-refresh-secret']) {
       expect(dump).not.toContain(secret);
     }
-    expect(redisState.writes.every((write) => write.ex !== undefined && write.ex <= 120)).toBe(true);
+    expect(redisState.writes.every((write) => write.ex !== undefined && write.ex <= 900)).toBe(true);
   });
 
   it.each([
