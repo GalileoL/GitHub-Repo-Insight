@@ -38,6 +38,7 @@ vi.mock('@upstash/redis', () => ({
   Redis: class {
     get = async (key: string) => fake.kv.get(key) ?? null;
     set = fake.set;
+    del = async (key: string) => { fake.kv.delete(key); };
     eval = async (script: string, [key]: string[], [token]: string[]) => {
       if (fake.kv.get(key) !== token) return 0;
       if (script.includes("'del'")) fake.kv.delete(key);
@@ -175,6 +176,7 @@ describe('re-indexing', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body).toMatchObject({ status: 'ok', staleCleanupFailed: true });
     expect(await readIndex()).toEqual({ 'a.go': 'V2', 'new.go': 'V2', 'b.go': 'V1', 'old.go': 'V1' });
+    expect(await countRepoChunks(KEY)).toBe(4);
 
     expect((await ingest()).body).toMatchObject({ staleCleanupFailed: false });
     expect(await readIndex()).toEqual({ 'a.go': 'V2', 'new.go': 'V2' });
@@ -239,6 +241,36 @@ describe('re-indexing', () => {
     expect((await ingest()).statusCode).toBe(409);
     expect(fake.upsert).not.toHaveBeenCalled();
     expect(fake.kv.get(LOCK)).toBe('other-run');
+  });
+
+  it('stops between write requests when the lock is lost', async () => {
+    serve(many(250), 'V2');
+    const write = fake.upsert.getMockImplementation()!;
+    fake.upsert.mockClear();
+    fake.upsert.mockImplementationOnce(async (batch) => {
+      await write(batch);
+      fake.kv.set(LOCK, 'other-run');
+    });
+
+    expect((await ingest()).statusCode).toBe(500);
+    expect(fake.upsert).toHaveBeenCalledTimes(1);
+    expect(fake.remove).not.toHaveBeenCalled();
+  });
+
+  it('stops between delete requests when the lock is lost', async () => {
+    serve(many(250), 'V1');
+    await ingest();
+    fake.remove.mockClear();
+    const remove = fake.remove.getMockImplementation()!;
+    fake.remove.mockImplementationOnce(async (ids) => {
+      await remove(ids);
+      fake.kv.set(LOCK, 'other-run');
+    });
+
+    serve([], 'V2');
+    expect((await ingest()).body).toMatchObject({ status: 'ok', staleCleanupFailed: true });
+    expect(fake.remove).toHaveBeenCalledTimes(1);
+    expect(await countRepoChunks(KEY)).toBe(150);
   });
 
   it('deletes nothing if the lock is lost while writing', async () => {

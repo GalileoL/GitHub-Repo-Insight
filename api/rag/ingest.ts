@@ -9,6 +9,7 @@ import {
   deleteStaleRepoChunks,
   countRepoChunks,
   setRepoChunkCount,
+  clearRepoChunkCount,
   acquireIngestLock,
   renewIngestLock,
   releaseIngestLock,
@@ -174,36 +175,24 @@ async function ingestRepo(
       return { status: 409, body: { error: 'The repository changed while it was being indexed. Please try again.' } };
     }
 
-    const unverifiedIds = getUnverifiedChunkIds(repo, rawData).map(toIndexId);
-
-    if (chunks.length === 0) {
-      const kept = await deleteStaleRepoChunks(indexKey, new Set(unverifiedIds));
-      await setRepoChunkCount(indexKey, kept.length);
-      return {
-        status: 200,
-        body: {
-          status: 'ok',
-          chunksIndexed: 0,
-          codeSummaryCount: 0,
-          codeSummaryFailed,
-          codeSummaryFailureReason,
-          message: 'No data to index',
-        },
-      };
-    }
+    const keepLock = async () => {
+      if (!(await renewIngestLock(indexKey, lockToken))) {
+        throw new Error('Another indexing run took over this repository. Please try again in a few minutes.');
+      }
+    };
 
     // 4. Upsert new chunks over the old ones. Until this succeeds nothing is removed, so
     // a failure leaves every old chunk in place or replaced by its newer version.
-    await upsertChunks(chunks, embeddings);
-    await setRepoChunkCount(indexKey, chunks.length);
+    await upsertChunks(chunks, embeddings, keepLock);
+    await clearRepoChunkCount(indexKey);
 
     // 5. Remove chunks this run did not produce. The new index is already complete, so a
     // failure here is not fatal: the next run lists and removes the leftovers.
     let staleCleanupFailed = false;
     try {
-      if (!(await renewIngestLock(indexKey, lockToken))) throw new Error('ingest lock lost');
       const ids = new Set(chunks.map((chunk) => chunk.id));
-      const kept = await deleteStaleRepoChunks(indexKey, new Set([...ids, ...unverifiedIds]));
+      const unverifiedIds = getUnverifiedChunkIds(repo, rawData).map(toIndexId);
+      const kept = await deleteStaleRepoChunks(indexKey, new Set([...ids, ...unverifiedIds]), keepLock);
       await setRepoChunkCount(indexKey, new Set([...ids, ...kept]).size);
     } catch (cleanupErr) {
       staleCleanupFailed = true;
@@ -231,6 +220,7 @@ async function ingestRepo(
         codeSummaryFailureReason,
         sourceFilesFailed: rawData.failedSourcePaths?.length ?? 0,
         staleCleanupFailed,
+        ...(chunks.length === 0 ? { message: 'No data to index' } : {}),
       },
     };
   } catch (err) {

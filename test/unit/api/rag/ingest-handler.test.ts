@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   renewIngestLock: vi.fn(),
   releaseIngestLock: vi.fn(),
   setRepoChunkCount: vi.fn(),
+  clearRepoChunkCount: vi.fn(),
   normalizeRepo: vi.fn((repo: string) => repo.toLowerCase()),
   incrementAlertStreak: vi.fn(),
   resetAlertStreak: vi.fn(),
@@ -57,6 +58,7 @@ vi.mock('../../../../lib/rag/storage/index.js', () => ({
   renewIngestLock: mocks.renewIngestLock,
   releaseIngestLock: mocks.releaseIngestLock,
   setRepoChunkCount: mocks.setRepoChunkCount,
+  clearRepoChunkCount: mocks.clearRepoChunkCount,
   normalizeRepo: mocks.normalizeRepo,
 }));
 
@@ -176,7 +178,7 @@ describe('api/rag/ingest handler', () => {
 
     expect(res.statusCode).toBe(200);
     expect(mocks.fetchRepoData).toHaveBeenCalledWith('org/secret', 'gh-token');
-    expect(mocks.deleteStaleRepoChunks).toHaveBeenCalledWith('private:42', new Set(['private:42:readme:0']));
+    expect(mocks.deleteStaleRepoChunks).toHaveBeenCalledWith('private:42', new Set(['private:42:readme:0']), expect.any(Function));
     expect(mocks.acquireIngestLock).toHaveBeenCalledWith('private:42', expect.any(String));
     expect(mocks.setRepoChunkCount).toHaveBeenCalledWith('private:42', 1);
     expect(mocks.upsertChunks.mock.calls[0][0]).toEqual([
@@ -215,7 +217,7 @@ describe('api/rag/ingest handler', () => {
     await handler({ method: 'POST', body: { repo: 'owner/repo' } } as never, res as never);
 
     expect(res.statusCode).toBe(200);
-    expect(mocks.deleteStaleRepoChunks).toHaveBeenCalledWith('owner/repo', new Set());
+    expect(mocks.deleteStaleRepoChunks).toHaveBeenCalledWith('owner/repo', new Set(), expect.any(Function));
     expect(mocks.setRepoChunkCount).toHaveBeenCalledWith('owner/repo', 0);
   });
 });

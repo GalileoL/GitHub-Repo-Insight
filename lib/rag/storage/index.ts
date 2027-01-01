@@ -49,10 +49,19 @@ async function getRepoChunkCount(repo: string): Promise<number | null> {
   return typeof value === 'number' ? value : null;
 }
 
-/** Upsert chunks with pre-computed embeddings into the vector DB */
+/** Forget the cached count, so the next read counts what is stored */
+export async function clearRepoChunkCount(repo: string): Promise<void> {
+  await getRedis()?.del(getChunkCountKey(repo));
+}
+
+/**
+ * Upsert chunks with pre-computed embeddings into the vector DB.
+ * `beforeBatch` runs before every request and can throw to stop.
+ */
 export async function upsertChunks(
   chunks: Chunk[],
   embeddings: number[][],
+  beforeBatch: () => Promise<void>,
 ): Promise<void> {
   const idx = getIndex();
   const BATCH = 100;
@@ -68,6 +77,7 @@ export async function upsertChunks(
         content: chunk.content.slice(0, 2000), // store truncated content for retrieval
       },
     }));
+    await beforeBatch();
     await idx.upsert(vectors);
   }
 }
@@ -229,15 +239,20 @@ async function listRepoChunkIds(repo: string): Promise<string[]> {
  * Delete a repo's chunks except those in `keepIds`, and return the IDs that were kept.
  *
  * Finds stale chunks by listing what is stored, so it also removes leftovers of earlier
- * runs that failed before or during cleanup. Callers must hold the ingest lock:
- * otherwise this could delete chunks a concurrent run has just written.
+ * runs that failed before or during cleanup. `beforeBatch` must throw if the caller no
+ * longer holds the ingest lock: otherwise this could delete chunks another run wrote.
  */
-export async function deleteStaleRepoChunks(repo: string, keepIds: ReadonlySet<string>): Promise<string[]> {
+export async function deleteStaleRepoChunks(
+  repo: string,
+  keepIds: ReadonlySet<string>,
+  beforeBatch: () => Promise<void>,
+): Promise<string[]> {
   const stored = await listRepoChunkIds(repo);
   const stale = stored.filter((id) => !keepIds.has(id));
   const BATCH = 100;
 
   for (let i = 0; i < stale.length; i += BATCH) {
+    await beforeBatch();
     await getIndex().delete(stale.slice(i, i + BATCH));
   }
 
@@ -262,7 +277,7 @@ export async function countRepoChunks(repo: string): Promise<number> {
 /**
  * Chunk IDs are shared between runs, so two overlapping re-indexes could delete each
  * other's chunks. The lock expires by itself if a function is killed mid-run; runs
- * renew it before writing and before deleting, and stop if they no longer hold it.
+ * renew it before every write and delete request, and stop if they no longer hold it.
  */
 const INGEST_LOCK_TTL_SECONDS = 60 * 5;
 
