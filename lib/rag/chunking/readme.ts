@@ -1,3 +1,4 @@
+import { MAX_README_CHUNKS } from '../limits.js';
 import type { Chunk } from '../types.js';
 
 /**
@@ -40,6 +41,7 @@ export function chunkReadme(repo: string, readme: string): Chunk[] {
 
   return sections
     .filter((s) => s.content.length > 20) // skip trivially empty sections
+    .slice(0, MAX_README_CHUNKS)
     .map((s, i) => ({
       id: `${repo}:readme:${i}`,
       content: `# ${s.title}\n\n${s.content}`.slice(0, 4000), // cap to ~4k chars

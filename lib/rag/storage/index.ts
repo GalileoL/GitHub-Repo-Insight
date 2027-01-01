@@ -49,10 +49,19 @@ async function getRepoChunkCount(repo: string): Promise<number | null> {
   return typeof value === 'number' ? value : null;
 }
 
-/** Upsert chunks with pre-computed embeddings into the vector DB */
+/** Forget the cached count, so the next read counts what is stored */
+export async function clearRepoChunkCount(repo: string): Promise<void> {
+  await getRedis()?.del(getChunkCountKey(repo));
+}
+
+/**
+ * Upsert chunks with pre-computed embeddings into the vector DB.
+ * `beforeBatch` runs before every request and can throw to stop.
+ */
 export async function upsertChunks(
   chunks: Chunk[],
   embeddings: number[][],
+  beforeBatch: () => Promise<void>,
 ): Promise<void> {
   const idx = getIndex();
   const BATCH = 100;
@@ -68,6 +77,7 @@ export async function upsertChunks(
         content: chunk.content.slice(0, 2000), // store truncated content for retrieval
       },
     }));
+    await beforeBatch();
     await idx.upsert(vectors);
   }
 }
@@ -196,39 +206,57 @@ export async function fetchAllRepoChunks(
   return pages.flat();
 }
 
-/** Delete all chunks for a repo */
-export async function deleteRepoChunks(repo: string): Promise<void> {
+/** List the IDs of all stored chunks for a repo */
+async function listRepoChunkIds(repo: string): Promise<string[]> {
   const normalizedRepo = normalizeRepo(repo);
   const idx = getIndex();
-  const idsToDelete: string[] = [];
-  let cursor = 0;
+  const ids: string[] = [];
+  let cursor: number | string = 0;
 
   while (true) {
-    const page = await idx.range({
+    const page: IndexRangePage = await idx.range({
       cursor,
       limit: 100,
+      prefix: `${normalizedRepo}:`,
       includeMetadata: true,
     });
 
     for (const v of page.vectors) {
       const meta = v.metadata as Record<string, unknown> | undefined;
       if (meta && normalizeRepo((meta.repo as string | undefined) ?? '') === normalizedRepo) {
-        idsToDelete.push(String(v.id));
+        ids.push(String(v.id));
       }
     }
 
     if (!page.nextCursor) break;
-    cursor = Number(page.nextCursor);
+    cursor = page.nextCursor;
   }
 
-  if (idsToDelete.length > 0) {
-    const BATCH = 100;
-    for (let i = 0; i < idsToDelete.length; i += BATCH) {
-      await idx.delete(idsToDelete.slice(i, i + BATCH));
-    }
+  return ids;
+}
+
+/**
+ * Delete a repo's chunks except those in `keepIds`, and return the IDs that were kept.
+ *
+ * Finds stale chunks by listing what is stored, so it also removes leftovers of earlier
+ * runs that failed before or during cleanup. `beforeBatch` must throw if the caller no
+ * longer holds the ingest lock: otherwise this could delete chunks another run wrote.
+ */
+export async function deleteStaleRepoChunks(
+  repo: string,
+  keepIds: ReadonlySet<string>,
+  beforeBatch: () => Promise<void>,
+): Promise<string[]> {
+  const stored = await listRepoChunkIds(repo);
+  const stale = stored.filter((id) => !keepIds.has(id));
+  const BATCH = 100;
+
+  for (let i = 0; i < stale.length; i += BATCH) {
+    await beforeBatch();
+    await getIndex().delete(stale.slice(i, i + BATCH));
   }
 
-  await setRepoChunkCount(normalizedRepo, 0);
+  return stored.filter((id) => keepIds.has(id));
 }
 
 /** Count how many chunks exist for a repo */
@@ -237,31 +265,58 @@ export async function countRepoChunks(repo: string): Promise<number> {
   const cached = await getRepoChunkCount(normalizedRepo);
   if (cached !== null) return cached;
 
-  const idx = getIndex();
-  let count = 0;
-  let cursor = 0;
-
-  // Use range to iterate and count vectors matching the repo prefix
-  while (true) {
-    const page = await idx.range({
-      cursor,
-      limit: 100,
-      includeMetadata: true,
-    });
-
-    for (const v of page.vectors) {
-      const meta = v.metadata as Record<string, unknown> | undefined;
-      if (meta && normalizeRepo((meta.repo as string | undefined) ?? '') === normalizedRepo) {
-        count++;
-      }
-    }
-
-    if (!page.nextCursor) break;
-    cursor = Number(page.nextCursor);
-  }
-
-  await setRepoChunkCount(normalizedRepo, count);
+  const count = (await listRepoChunkIds(normalizedRepo)).length;
+  // Only fill an empty cache: an ingest may have stored a newer count during the listing.
+  await getRedis()?.set(getChunkCountKey(normalizedRepo), count, { nx: true });
   return count;
+}
+
+// -----------------------------------------------------------------------------
+// Ingest lock
+// -----------------------------------------------------------------------------
+
+/**
+ * Chunk IDs are shared between runs, so two overlapping re-indexes could delete each
+ * other's chunks. The lock expires by itself if a function is killed mid-run; runs
+ * renew it before every write and delete request, and stop if they no longer hold it.
+ */
+const INGEST_LOCK_TTL_SECONDS = 60 * 5;
+
+function getIngestLockKey(repo: string): string {
+  return `rag:ingest-lock:${normalizeRepo(repo)}`;
+}
+
+/** Returns false if another run holds the lock */
+export async function acquireIngestLock(repo: string, token: string): Promise<boolean> {
+  const r = getRedis();
+  if (!r) return true;
+  const key = getIngestLockKey(repo);
+  if ((await r.set(key, token, { nx: true, ex: INGEST_LOCK_TTL_SECONDS })) === 'OK') return true;
+  // The client retries lost responses, so the lock in the way may be our own.
+  return (await r.get<string>(key)) === token;
+}
+
+/** Extend the lock. Returns false if this run no longer holds it. */
+export async function renewIngestLock(repo: string, token: string): Promise<boolean> {
+  const r = getRedis();
+  if (!r) return true;
+  const renewed = await r.eval(
+    "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('expire', KEYS[1], ARGV[2]) end return 0",
+    [getIngestLockKey(repo)],
+    [token, String(INGEST_LOCK_TTL_SECONDS)],
+  );
+  return renewed === 1;
+}
+
+/** Release the lock if this run still holds it */
+export async function releaseIngestLock(repo: string, token: string): Promise<void> {
+  const r = getRedis();
+  if (!r) return;
+  await r.eval(
+    "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0",
+    [getIngestLockKey(repo)],
+    [token],
+  );
 }
 
 // -----------------------------------------------------------------------------
