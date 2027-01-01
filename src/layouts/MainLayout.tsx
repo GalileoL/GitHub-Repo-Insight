@@ -26,7 +26,8 @@ export default function MainLayout() {
   const { pathname } = useLocation();
   // Pages read stored data as soon as they mount, so they wait when it may be someone's private data.
   // The sign-in callback also waits, so that a late "no session" answer cannot undo the sign-in.
-  const [checking, setChecking] = useState(() => pathname === '/auth/callback' || mayHoldPrivateData());
+  const [gated] = useState(() => pathname === '/auth/callback' || mayHoldPrivateData());
+  const [checking, setChecking] = useState(gated);
 
   // Mounted pages are only hidden while a returning tab is checked, so running answers survive.
   const [rechecking, setRechecking] = useState(false);
@@ -34,16 +35,19 @@ export default function MainLayout() {
   useEffect(() => listenForSignOut(), []);
 
   useEffect(() => {
-    let mounted = true;
+    // Only the latest check may act; an older one that answers late is ignored.
+    let latest = 0;
+    let pagesMounted = !gated;
 
     // An unknown answer (offline, server error) changes nothing: it does not prove the session ended.
-    const syncSession = async (pagesMounted: boolean) => {
+    const syncSession = async () => {
+      const check = ++latest;
       let mark: string;
       let user: User | null | undefined;
       do {
         mark = sessionMark();
         user = await fetchSessionUser();
-        if (!mounted) return;
+        if (check !== latest) return;
         // Another tab signed in or out meanwhile, so the answer may describe the old session.
       } while (mark !== sessionMark());
       if (user !== undefined) {
@@ -55,6 +59,7 @@ export default function MainLayout() {
         }
         setUser(user);
       }
+      pagesMounted = true;
       setChecking(false);
       setRechecking(false);
     };
@@ -63,21 +68,22 @@ export default function MainLayout() {
     const onVisible = () => {
       if (document.visibilityState !== 'visible' || !mayHoldPrivateData()) return;
       setRechecking(true);
-      void syncSession(true);
+      void syncSession();
     };
 
-    void syncSession(false);
+    void syncSession();
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      mounted = false;
+      latest += 1;
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [setUser]);
+  }, [gated, setUser]);
 
   return (
     <div className="min-h-screen bg-bg-primary">
       <Navbar />
-      <main className={rechecking ? 'invisible' : undefined}>
+      {/* Transparent, unlike `invisible`, keeps the keyboard focus where the user left it. */}
+      <main className={rechecking ? 'pointer-events-none opacity-0' : undefined}>
         {checking ? <div className="min-h-[60vh]" role="status" aria-label="Loading" /> : <Outlet />}
       </main>
     </div>

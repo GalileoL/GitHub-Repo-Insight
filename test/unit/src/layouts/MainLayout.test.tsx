@@ -181,7 +181,7 @@ describe('MainLayout private data', () => {
     act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
     });
-  const pageHidden = () => container.querySelector('main')!.classList.contains('invisible');
+  const pageHidden = () => container.querySelector('main')!.classList.contains('opacity-0');
 
   it('hides a returning tab until the check finishes, then shows it again', async () => {
     fetchMock.mockResolvedValueOnce(session('alice'));
@@ -229,5 +229,50 @@ describe('MainLayout private data', () => {
 
     expect(stored()).toEqual(PRIVATE_KEYS);
     expect(localStorage.getItem(OWNER)).toBe('bob');
+  });
+
+  it('ignores an older check that fails while a newer one is pending', async () => {
+    fetchMock.mockResolvedValueOnce(session('alice'));
+    await open();
+    let fail!: (error: Error) => void;
+    fetchMock
+      .mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)))
+      .mockReturnValueOnce(new Promise(() => {}));
+    await returnToTab();
+    await returnToTab();
+
+    await act(async () => fail(new TypeError('offline')));
+
+    expect(pageHidden()).toBe(true);
+  });
+
+  it('leaves pages that a failed tab-return check mounted during the first load', async () => {
+    localStorage.setItem(OWNER, 'alice');
+    store();
+    let answer!: (res: Response) => void;
+    fetchMock
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockRejectedValueOnce(new TypeError('offline'))
+      .mockResolvedValueOnce(session(null));
+    await open();
+    await returnToTab();
+    expect(seenByPage).toContain('x');
+    // The first answer is out of date now, so it changes nothing.
+    await act(async () => answer(session(null)));
+    expect(stored()).toEqual(PRIVATE_KEYS);
+    const listen = vi.spyOn(window, 'addEventListener');
+
+    await returnToTab();
+
+    expect(stored()).toEqual([]);
+    expect(listen).toHaveBeenCalledWith('pagehide', expect.any(Function));
+  });
+
+  it('limits how long the session check can take', async () => {
+    fetchMock.mockResolvedValue(session('alice'));
+
+    await open();
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/auth/session', { signal: expect.any(AbortSignal) });
   });
 });
