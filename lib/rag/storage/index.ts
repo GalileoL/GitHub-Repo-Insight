@@ -266,7 +266,8 @@ export async function countRepoChunks(repo: string): Promise<number> {
   if (cached !== null) return cached;
 
   const count = (await listRepoChunkIds(normalizedRepo)).length;
-  await setRepoChunkCount(normalizedRepo, count);
+  // Only fill an empty cache: an ingest may have stored a newer count during the listing.
+  await getRedis()?.set(getChunkCountKey(normalizedRepo), count, { nx: true });
   return count;
 }
 

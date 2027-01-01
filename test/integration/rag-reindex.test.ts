@@ -196,6 +196,18 @@ describe('re-indexing', () => {
     expect(await countRepoChunks(KEY)).toBe(1);
   });
 
+  it('does not let a slow reader overwrite a newer count', async () => {
+    fake.kv.delete(`rag:chunk-count:${KEY}`);
+    const list = fake.range.getMockImplementation()!;
+    fake.range.mockImplementationOnce(async (args) => {
+      const page = await list(args);
+      fake.kv.set(`rag:chunk-count:${KEY}`, 1); // an ingest finishes meanwhile
+      return page;
+    });
+    await countRepoChunks(KEY);
+    expect(await countRepoChunks(KEY)).toBe(1);
+  });
+
   it('proceeds when the lock in the way is its own, left by a retried request', async () => {
     fake.set.mockImplementationOnce(async (key, value) => {
       fake.kv.set(key, value);
