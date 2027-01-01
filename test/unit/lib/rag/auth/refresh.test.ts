@@ -327,6 +327,25 @@ describe('GitHub access token refresh', () => {
     expect(redisState.store.get(key)?.value).toBe('someone-else');
   });
 
+  it('releases the lock when the result turns up just after taking it', async () => {
+    const { fetchMock } = github();
+    redisState.fails = (command, key) => {
+      // The previous holder publishes between this request's first read and its lock.
+      if (command === 'set' && key.startsWith('auth:refresh:lock:')) {
+        redisState.store.set(key.replace(':lock:', ':result:'), {
+          value: createSignedPayload({ token: 'winner-access' }),
+          expiresAt: Date.now() + 60_000,
+        });
+      }
+      return false;
+    };
+
+    expect(await getGitHubAccessToken(request(), response())).toBe('winner-access');
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect([...redisState.store.keys()].some((key) => key.startsWith('auth:refresh:lock:'))).toBe(false);
+  });
+
   it('cannot replace a newer sign-in with a late response of the old session', async () => {
     github().release();
     const slow = response();

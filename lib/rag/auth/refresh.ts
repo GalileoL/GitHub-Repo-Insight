@@ -151,7 +151,11 @@ export async function refreshOnce(redis: Redis, refreshToken: string): Promise<R
 
     // The previous holder may have finished between the read and the lock.
     const late = await readResult(redis, resultKey);
-    if (late) return late;
+    if (late) {
+      // A failed release is harmless, the lock expires: the result must not be lost over it.
+      await redis.eval(RELEASE_OWN_LOCK, [lockKey], [owner]).catch(() => {});
+      return late;
+    }
   } catch {
     // Another request holds the lock: asking GitHub now could take the token from it.
     if (waiting) return { kind: 'unavailable' };
