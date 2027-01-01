@@ -54,14 +54,15 @@ function announceSignOut(): void {
 
 /**
  * For data saved before the owner was recorded. Only signed-in users can ask questions,
- * so stored answers prove a sign-in. The current keys also name the user.
+ * so stored answers prove a sign-in. The current keys name the user; the legacy ones
+ * could be anyone's, so they never count as the current user's.
  */
 function hasUnownedSignedInData(login: string | null): boolean {
   try {
     return Object.keys(localStorage).some((key) => {
       const prefix = [ASK_HISTORY_PREFIX, ASK_CACHE_PREFIX].find((p) => key.startsWith(p));
       if (prefix) return key.slice(prefix.length).split(':')[0] !== login;
-      return login === null && LEGACY_PREFIXES.some((p) => key.startsWith(p));
+      return LEGACY_PREFIXES.some((p) => key.startsWith(p));
     });
   } catch {
     return false;

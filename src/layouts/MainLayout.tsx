@@ -10,14 +10,19 @@ type User = { login: string; avatar_url: string };
 
 /** The signed-in user, `null` when there is no session, `undefined` when the server did not say. */
 async function fetchSessionUser(): Promise<User | null | undefined> {
+  // Not AbortSignal.timeout: where it is missing it throws, and the check would be skipped.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SESSION_TIMEOUT_MS);
   try {
-    const res = await fetch('/api/auth/session', { signal: AbortSignal.timeout(SESSION_TIMEOUT_MS) });
+    const res = await fetch('/api/auth/session', { signal: controller.signal });
     if (!res.ok) return undefined;
     const data = (await res.json()) as { authenticated?: unknown; user?: User | null };
     if (data.authenticated === false) return null;
     return data.authenticated === true && data.user?.login ? data.user : undefined;
   } catch {
     return undefined;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

@@ -157,6 +157,20 @@ describe('MainLayout private data', () => {
     },
   );
 
+  it.each(['rag-history:org/secret', 'rag-cache:org/secret:q'])(
+    'clears %s, which names no user, when someone is signed in',
+    async (key) => {
+      store([...PRIVATE_KEYS, key]);
+      fetchMock.mockResolvedValue(session('bob'));
+
+      await open();
+
+      expect(stored()).toEqual([]);
+      expect(localStorage.getItem(key)).toBeNull();
+      expect(localStorage.getItem(OWNER)).toBe('bob');
+    },
+  );
+
   it('keeps data saved before this change for the user it names', async () => {
     store([...PRIVATE_KEYS, 'ask-history:alice:org/secret']);
     fetchMock.mockResolvedValue(session('alice'));
@@ -268,11 +282,25 @@ describe('MainLayout private data', () => {
     expect(listen).toHaveBeenCalledWith('pagehide', expect.any(Function));
   });
 
-  it('limits how long the session check can take', async () => {
-    fetchMock.mockResolvedValue(session('alice'));
+  it('gives up on a check that hangs, also without AbortSignal.timeout', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+      throw new TypeError('AbortSignal.timeout is not a function');
+    });
+    localStorage.setItem(OWNER, 'alice');
+    store();
+    fetchMock.mockImplementation(
+      (_input, init) =>
+        new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(new Error('aborted')))),
+    );
 
     await open();
+    await act(() => vi.advanceTimersByTimeAsync(9_999));
+    expect(seenByPage).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(1));
 
-    expect(fetchMock).toHaveBeenCalledWith('/api/auth/session', { signal: expect.any(AbortSignal) });
+    expect(seenByPage).toContain('x');
+    expect(stored()).toEqual(PRIVATE_KEYS);
+    vi.useRealTimers();
   });
 });
