@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../store/auth';
+import { claimPrivateData } from '../utils/private-storage';
 
 export default function AuthCallback() {
   const [searchParams] = useSearchParams();
@@ -31,6 +32,8 @@ export default function AuthCallback() {
           throw new Error('Authentication response missing user profile');
         }
 
+        // Another user's data goes before any page can show it.
+        claimPrivateData(tokenData.user.login);
         setUser({
           login: tokenData.user.login,
           avatar_url: tokenData.user.avatar_url,
