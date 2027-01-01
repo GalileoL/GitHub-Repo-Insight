@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   fetchFileContentDetailed,
   fetchRepoData,
+  fetchRepoSourceFiles,
   prioritizeFetchedSourceFiles,
   prioritizeSourceFilePaths,
 } from '../../../../../lib/rag/github/fetchers.js';
@@ -13,6 +14,7 @@ function makeHeaders(values: Record<string, string> = {}) {
     },
   };
 }
+import { MAX_SOURCE_FILES } from '../../../../../lib/rag/limits.js';
 
 describe('fetchRepoData', () => {
   let originalFetch: typeof globalThis.fetch;
@@ -181,6 +183,37 @@ describe('fetchRepoData', () => {
   });
 });
 
+describe('fetchRepoData REST fallback', () => {
+  const originalFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  function mockRest(readmeStatus: number) {
+    globalThis.fetch = vi.fn(async (url: string) => {
+      if (url.endsWith('/graphql')) return new Response('', { status: 502 });
+      if (url.endsWith('/readme')) return new Response('', { status: readmeStatus });
+      if (/\/pulls\/1\/files/.test(url)) return new Response('', { status: 502 });
+      if (url.includes('/pulls?')) {
+        return Response.json([{ number: 1, title: 'x', state: 'open', created_at: '2024-01-01', labels: [] }]);
+      }
+      return Response.json([]);
+    }) as unknown as typeof globalThis.fetch;
+  }
+
+  it('fails instead of reporting an unreachable README as missing', async () => {
+    mockRest(503);
+    await expect(fetchRepoData('owner/repo', 'token')).rejects.toThrow('503');
+  });
+
+  it('marks changed files that could not be fetched as unknown', async () => {
+    mockRest(404);
+    const data = await fetchRepoData('owner/repo', 'token');
+    expect(data.readme).toBeNull();
+    expect(data.pulls[0].changedFiles).toBeUndefined();
+  });
+});
+
 describe('fetchFileContentDetailed', () => {
   let originalFetch: typeof globalThis.fetch;
 
@@ -272,8 +305,8 @@ describe('prioritizeSourceFilePaths', () => {
 
   it('does not over-rank generic basenames from broad commit wording', () => {
     const ranked = prioritizeSourceFilePaths([
-      { path: 'src/auth.ts', size: 600 },
-      { path: 'src/retry-flow.ts', size: 400 },
+      { path: 'src/auth.ts', size: 400 },
+      { path: 'src/retry-flow.ts', size: 600 },
     ], {
       commits: [
         {
@@ -309,6 +342,95 @@ describe('prioritizeSourceFilePaths', () => {
     }, 2);
 
     expect(ranked.map((item) => item.path)).toEqual(['api/z-last.ts', 'api/a-first.ts']);
+  });
+});
+
+describe('source file caps', () => {
+  const monorepo = [
+    ...Array.from({ length: 2000 }, (_, i) => ({ path: `packages/big/src/f${i}.ts`, size: 9000 })),
+    ...Array.from({ length: 50 }, (_, i) => ({ path: `packages/p${i}/src/core.ts`, size: 300 })),
+    { path: 'packages/big/src/index.ts', size: 100 },
+    { path: 'examples/demo/src/index.ts', size: 9000 },
+  ];
+
+  it('covers every package, entry points first, and is independent of input order', () => {
+    const selected = prioritizeSourceFilePaths(monorepo).map((item) => item.path);
+
+    expect(selected).toHaveLength(MAX_SOURCE_FILES);
+    expect(selected[0]).toBe('packages/big/src/index.ts');
+    expect(selected.filter((path) => path.endsWith('/core.ts'))).toHaveLength(50);
+    expect(selected).not.toContain('examples/demo/src/index.ts');
+    expect(prioritizeSourceFilePaths([...monorepo].reverse()).map((item) => item.path)).toEqual(selected);
+  });
+
+  it('includes supporting code when there is room', () => {
+    const selected = prioritizeSourceFilePaths([
+      { path: 'scripts/release.js', size: 9000 },
+      { path: 'lib/router.js', size: 10 },
+    ]).map((item) => item.path);
+    expect(selected).toEqual(['lib/router.js', 'scripts/release.js']);
+  });
+
+  it('stays within the byte budget', () => {
+    const selected = prioritizeSourceFilePaths(
+      [{ path: 'a/a.ts', size: 80 }, { path: 'b/b.ts', size: 70 }, { path: 'c/c.ts', size: 20 }],
+      undefined, 10, 100,
+    );
+    expect(selected.map((item) => item.path)).toEqual(['a/a.ts', 'c/c.ts']);
+  });
+});
+
+describe('fetchRepoSourceFiles', () => {
+  const originalFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  function mockGitHub(paths: string[], respond: (path: string) => Response) {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('/git/trees/')) {
+        return Response.json({
+          sha: 'head', truncated: false, tree: paths.map((path) => ({ path, type: 'blob', size: 10 })),
+        });
+      }
+      return respond(url.split('/contents/')[1]);
+    });
+    globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
+    return fetchMock;
+  }
+
+  it('bounds GitHub requests for a large repo', async () => {
+    const paths = Array.from({ length: 5000 }, (_, i) => `pkg/m${i}/a.go`);
+    const fetchMock = mockGitHub(paths, () => new Response('func A() {}'));
+
+    const result = await fetchRepoSourceFiles('owner/repo', 'token');
+
+    expect(result.files).toHaveLength(MAX_SOURCE_FILES);
+    expect(fetchMock).toHaveBeenCalledTimes(MAX_SOURCE_FILES + 1);
+  });
+
+  it('separates temporary failures from files that are gone', async () => {
+    mockGitHub(['pkg/a.go', 'pkg/b.go', 'pkg/c.go'], (path) => (
+      path === 'pkg/a.go' ? new Response('func A() {}') : new Response('', { status: path === 'pkg/b.go' ? 502 : 404 })
+    ));
+
+    const result = await fetchRepoSourceFiles('owner/repo', 'token');
+
+    expect(result.files.map((file) => file.path)).toEqual(['pkg/a.go']);
+    expect(result.failedPaths).toEqual(['pkg/b.go']);
+  });
+
+  it.each([403, 429])('stops at the first batch when GitHub answers %i', async (status) => {
+    const paths = Array.from({ length: 100 }, (_, i) => `pkg/m${i}/a.go`);
+    const fetchMock = mockGitHub(paths, () => new Response('', { status }));
+
+    await expect(fetchRepoSourceFiles('owner/repo', 'token')).rejects.toThrow('GitHub refused');
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(11);
+  });
+
+  it('fails when no file could be fetched', async () => {
+    mockGitHub(['pkg/a.go'], () => new Response('', { status: 500 }));
+    await expect(fetchRepoSourceFiles('owner/repo', 'token')).rejects.toThrow('none of the source files');
   });
 });
 

@@ -1,6 +1,7 @@
 import type { RawRepoData, RawIssue, RawPull, RawRelease, RawCommit, RawSourceFile } from '../types.js';
 import { ghFetch, GITHUB_API } from './client.js';
 import { shouldIndexFile } from '../chunking/code-summary.js';
+import { MAX_SOURCE_FILES, MAX_SOURCE_TOTAL_BYTES } from '../limits.js';
 
 const GITHUB_GRAPHQL_API = `${GITHUB_API}/graphql`;
 
@@ -368,18 +369,16 @@ async function fetchRepoDataWithGraphQL(repo: string, token?: string): Promise<R
 }
 
 async function fetchReadme(repo: string, token?: string): Promise<string | null> {
-  try {
-    const res = await fetch(`${GITHUB_API}/repos/${repo}/readme`, {
-      headers: {
-        Accept: 'application/vnd.github.raw+json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-    });
-    if (!res.ok) return null;
-    return res.text();
-  } catch {
-    return null;
-  }
+  const res = await fetch(`${GITHUB_API}/repos/${repo}/readme`, {
+    headers: {
+      Accept: 'application/vnd.github.raw+json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  });
+  if (res.status === 404) return null;
+  // Reporting a failed request as "no README" would make a re-index drop the old one.
+  if (!res.ok) throw new Error(`GitHub API error ${res.status}: /repos/${repo}/readme`);
+  return res.text();
 }
 
 interface GitHubIssue {
@@ -477,7 +476,7 @@ async function fetchPulls(repo: string, token?: string): Promise<RawPull[]> {
   // Fetch changed files for top 30 PRs
   const enriched = await Promise.all(
     allPRs.slice(0, 30).map(async (pr) => {
-      let changedFiles: string[] = [];
+      let changedFiles: string[] | undefined;
       try {
         const files = await ghFetch<Array<{ filename: string }>>(
           `/repos/${repo}/pulls/${pr.number}/files?per_page=30`,
@@ -552,13 +551,28 @@ async function fetchCommits(repo: string, token?: string): Promise<RawCommit[]> 
 
 // ═══ Source File Fetching (for code summary indexing) ═══════════
 
-const SOURCE_FILE_CAP = 200;
 const GUARANTEED_ENTRY_RULES = [
   { pattern: /^api\/.+\.[jt]sx?$/, priority: 4 },
-  { pattern: /^(?:src|lib)\/index\.[jt]sx?$/, priority: 3 },
+  // Package entry points at any depth: packages/x/src/index.ts, crates/x/src/lib.rs
+  { pattern: /(?:^|\/)(?:src|lib)\/(?:index|main|mod|lib)\.\w+$/, priority: 3 },
+  // Programs: main.go, cmd/x/main.go, app.py, pkg/__main__.py
+  { pattern: /^(?:cmd\/[^/]+\/)?main\.go$/, priority: 3 },
+  { pattern: /^(?:[^/]+\/)?(?:__main__|main|app|cli)\.py$/, priority: 3 },
+  { pattern: /^index\.[cm]?[jt]sx?$/, priority: 3 },
   { pattern: /^lib\/.+\/index\.[jt]sx?$/, priority: 2 },
   { pattern: /^src\/App\.[jt]sx?$/, priority: 2 },
 ] as const;
+/** Supporting code: indexed only when the product's own code leaves room under the cap. */
+const PERIPHERAL_PATTERN = new RegExp([
+  String.raw`(?:^|/)(?:docs?|documentation|examples?|samples?|demos?|playgrounds?|templates?|benchmarks?|bench|evals?|scripts|tools|hack|ci|website|locales?|testing|testutils?|fakes?)/`,
+  String.raw`\.stories\.\w+$`,
+  String.raw`\.config\.\w+$`,
+  String.raw`(?:^|/)(?:setup|noxfile|formats)\.py$`,
+].join('|'), 'i');
+
+/** Above this size a bigger file is not treated as more important. */
+const SIZE_SIGNAL_LIMIT = 40_000;
+
 const GENERIC_BASENAME_TOKENS = new Set([
   'index',
   'utils',
@@ -591,10 +605,6 @@ interface GitHubTreeResponse {
 type SourceTreePath = { path: string; size: number };
 type SourceRankingData = Pick<RawRepoData, 'pulls' | 'commits'>;
 
-function isGuaranteedEntryPath(filePath: string): boolean {
-  return GUARANTEED_ENTRY_RULES.some(({ pattern }) => pattern.test(filePath));
-}
-
 function getGuaranteedEntryPriority(filePath: string): number {
   return GUARANTEED_ENTRY_RULES.find(({ pattern }) => pattern.test(filePath))?.priority ?? 0;
 }
@@ -608,7 +618,7 @@ function escapeRegex(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function countCommitPathMentions(filePath: string, commits: RawCommit[]): number {
+function countCommitPathMentions(filePath: string, lowerCaseMessages: string[]): number {
   const normalizedPath = filePath.toLowerCase();
   const basename = basenameWithoutExt(filePath).toLowerCase();
   if (!basename) return 0;
@@ -616,10 +626,9 @@ function countCommitPathMentions(filePath: string, commits: RawCommit[]): number
   const basenamePattern = new RegExp(`(^|[^a-z0-9])${escapeRegex(basename)}([^a-z0-9]|$)`, 'i');
   const allowBasenameHeuristic = basename.length >= 6 && !GENERIC_BASENAME_TOKENS.has(basename);
 
-  return commits.reduce((count, commit) => {
-    const message = commit.message.toLowerCase();
+  return lowerCaseMessages.reduce((count, message) => {
     if (message.includes(normalizedPath)) return count + 1;
-    if (allowBasenameHeuristic && basenamePattern.test(message)) return count + 1;
+    if (allowBasenameHeuristic && message.includes(basename) && basenamePattern.test(message)) return count + 1;
     return count;
   }, 0);
 }
@@ -652,66 +661,93 @@ function normalizeWeight(value: number, maxValue: number): number {
   return value / maxValue;
 }
 
+/**
+ * Choose which files to index, in priority order, within the file and byte caps:
+ * 1. entry points, up to half the cap;
+ * 2. files recent PRs and commits touched, up to half the cap;
+ * 3. the rest of the code, one file per directory in turn, so that one large package
+ *    cannot crowd out the others;
+ * 4. docs, examples, scripts and other supporting code, spread the same way.
+ *
+ * Every ordering ends in a path comparison, so the result depends only on the input.
+ */
 export function prioritizeSourceFilePaths(
   paths: SourceTreePath[],
   rankingData?: SourceRankingData,
-  cap: number = SOURCE_FILE_CAP,
+  cap: number = MAX_SOURCE_FILES,
+  maxTotalBytes: number = MAX_SOURCE_TOTAL_BYTES,
 ): SourceTreePath[] {
-  const prHitCounts = new Map<string, number>();
-  const changeFrequencies = new Map<string, number>();
-
-  for (const item of paths) {
-    prHitCounts.set(item.path, rankingData ? countPrHitsByPath(item.path, rankingData.pulls) : 0);
-    changeFrequencies.set(item.path, rankingData ? countCommitPathMentions(item.path, rankingData.commits) : 0);
+  const prHits = new Map<string, number>();
+  for (const path of (rankingData?.pulls ?? []).flatMap((pull) => pull.changedFiles ?? [])) {
+    prHits.set(path, (prHits.get(path) ?? 0) + 1);
   }
+  const messages = (rankingData?.commits ?? []).map((commit) => commit.message.toLowerCase());
+  const commitHits = new Map(paths.map((item) => [item.path, countCommitPathMentions(item.path, messages)]));
 
-  const maxPrHits = Math.max(...prHitCounts.values(), 0);
-  const maxChangeFrequency = Math.max(...changeFrequencies.values(), 0);
-  const maxInverseSize = Math.max(...paths.map((item) => scoreSize(item.size)), 0);
+  const maxOf = (values: Iterable<number>) => [...values].reduce((max, value) => Math.max(max, value), 0);
+  const maxPrHits = maxOf(paths.map((item) => prHits.get(item.path) ?? 0));
+  const maxCommitHits = maxOf(commitHits.values());
+  const activity = new Map(paths.map((item) => [
+    item.path,
+    normalizeWeight(commitHits.get(item.path) ?? 0, maxCommitHits) * 0.4 +
+      normalizeWeight(prHits.get(item.path) ?? 0, maxPrHits) * 0.3,
+  ]));
 
-  const rankCompetitiveScore = (item: SourceTreePath): number => (
-    normalizeWeight(changeFrequencies.get(item.path) ?? 0, maxChangeFrequency) * 0.4 +
-    normalizeWeight(prHitCounts.get(item.path) ?? 0, maxPrHits) * 0.3 +
-    normalizeWeight(scoreSize(item.size), maxInverseSize) * 0.3
+  const byImportance = (a: SourceTreePath, b: SourceTreePath): number => (
+    activity.get(b.path)! - activity.get(a.path)! ||
+    Math.min(b.size, SIZE_SIGNAL_LIMIT) - Math.min(a.size, SIZE_SIGNAL_LIMIT) ||
+    comparePaths(a.path, b.path)
   );
 
-  const rankGuaranteedScore = (item: SourceTreePath): number => (
-    getGuaranteedEntryPriority(item.path) * 10 + rankCompetitiveScore(item)
+  const selected = new Map<string, SourceTreePath>();
+  let totalBytes = 0;
+  const select = (items: SourceTreePath[], limit: number) => {
+    const end = Math.min(cap, selected.size + limit);
+    for (const item of items) {
+      if (selected.size >= end) return;
+      if (selected.has(item.path) || totalBytes + item.size > maxTotalBytes) continue;
+      selected.set(item.path, item);
+      totalBytes += item.size;
+    }
+  };
+
+  const ranked = [...paths].sort(byImportance);
+  const core = ranked.filter((item) => !PERIPHERAL_PATTERN.test(item.path));
+  const peripheral = ranked.filter((item) => PERIPHERAL_PATTERN.test(item.path));
+  const half = Math.ceil(cap / 2);
+
+  select(
+    core
+      .filter((item) => getGuaranteedEntryPriority(item.path) > 0)
+      .sort((a, b) => getGuaranteedEntryPriority(b.path) - getGuaranteedEntryPriority(a.path) || byImportance(a, b)),
+    half,
   );
+  select(core.filter((item) => activity.get(item.path)! > 0), half);
+  select(spreadAcrossDirectories(core.filter((item) => !selected.has(item.path))), cap);
+  select(spreadAcrossDirectories(peripheral), cap);
 
-  if (paths.length <= cap) {
-    return [...paths].sort((a, b) => {
-      const guaranteedDelta = getGuaranteedEntryPriority(b.path) - getGuaranteedEntryPriority(a.path);
-      if (guaranteedDelta !== 0) return guaranteedDelta;
-      const scoreDelta = rankCompetitiveScore(b) - rankCompetitiveScore(a);
-      if (scoreDelta !== 0) return scoreDelta;
-      if (a.size !== b.size) return a.size - b.size;
-      return a.path.localeCompare(b.path);
-    });
-  }
+  return [...selected.values()];
+}
 
-  const guaranteed = paths.filter((item) => isGuaranteedEntryPath(item.path));
-  const guaranteedMap = new Set(guaranteed.map((item) => item.path));
-  const remaining = paths.filter((item) => !guaranteedMap.has(item.path));
-  const guaranteedSelected = guaranteed
-    .sort((a, b) => {
-      const scoreDelta = rankGuaranteedScore(b) - rankGuaranteedScore(a);
-      if (scoreDelta !== 0) return scoreDelta;
-      if (a.size !== b.size) return a.size - b.size;
-      return a.path.localeCompare(b.path);
+/** Locale-independent, unlike localeCompare. */
+function comparePaths(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Reorder files to take one per directory in turn, directories with the most code first. */
+function spreadAcrossDirectories(items: SourceTreePath[]): SourceTreePath[] {
+  const dirs = new Map<string, { count: number; bytes: number }>();
+  return items
+    .map((item) => {
+      const path = item.path.slice(0, Math.max(0, item.path.lastIndexOf('/')));
+      const dir = dirs.get(path) ?? { count: 0, bytes: 0 };
+      dirs.set(path, dir);
+      dir.bytes += Math.min(item.size, SIZE_SIGNAL_LIMIT);
+      return { item, path, dir, round: dir.count++ };
     })
-    .slice(0, Math.min(cap, guaranteed.length));
-
-  const competitive = [...remaining]
-    .sort((a, b) => {
-      const scoreDelta = rankCompetitiveScore(b) - rankCompetitiveScore(a);
-      if (scoreDelta !== 0) return scoreDelta;
-      if (a.size !== b.size) return a.size - b.size;
-      return a.path.localeCompare(b.path);
-    })
-    .slice(0, Math.max(0, cap - guaranteedSelected.length));
-
-  return [...guaranteedSelected, ...competitive];
+    // Sorting starts after every file is counted, so `dir.bytes` is the full total.
+    .sort((a, b) => a.round - b.round || b.dir.bytes - a.dir.bytes || comparePaths(a.path, b.path))
+    .map(({ item }) => item);
 }
 
 export function prioritizeFetchedSourceFiles(
@@ -723,10 +759,11 @@ export function prioritizeFetchedSourceFiles(
   const prHitCounts = new Map<string, number>();
   const changeFrequencies = new Map<string, number>();
   const exportCounts = new Map<string, number>();
+  const messages = (rankingData?.commits ?? []).map((commit) => commit.message.toLowerCase());
 
   for (const file of files) {
     prHitCounts.set(file.path, rankingData ? countPrHitsByPath(file.path, rankingData.pulls) : 0);
-    changeFrequencies.set(file.path, rankingData ? countCommitPathMentions(file.path, rankingData.commits) : 0);
+    changeFrequencies.set(file.path, countCommitPathMentions(file.path, messages));
     exportCounts.set(file.path, estimateExportCount(file.path, file.content));
   }
 
@@ -759,6 +796,11 @@ async function fetchRepoTree(repo: string, token?: string): Promise<{ paths: Arr
     `/repos/${repo}/git/trees/HEAD?recursive=1`,
     token,
   );
+
+  // GitHub cuts recursive trees at 100,000 entries or 7MB.
+  if (tree.truncated) {
+    console.warn(JSON.stringify({ type: 'ingest_source_tree_truncated', repo, entries: tree.tree.length }));
+  }
 
   const paths = tree.tree
     .filter((item) => item.type === 'blob' && shouldIndexFile(item.path, item.size))
@@ -849,34 +891,47 @@ export async function fetchFileContentDetailed(
   }
 }
 
-/** Fetch source files for code summary indexing, with cap and priority */
+/**
+ * Fetch source files for code summary indexing, with cap and priority.
+ *
+ * Files that fail for transient reasons are listed in `failedPaths`, so the caller does
+ * not mistake them for deleted ones. Throws when GitHub stops serving files altogether.
+ */
 export async function fetchRepoSourceFiles(
   repo: string,
   token?: string,
   rankingData?: SourceRankingData,
-): Promise<{ files: RawSourceFile[]; headSha: string }> {
+): Promise<{ files: RawSourceFile[]; headSha: string; failedPaths: string[] }> {
   const { paths, headSha } = await fetchRepoTree(repo, token);
-  const candidates = prioritizeSourceFilePaths(paths, rankingData, SOURCE_FILE_CAP);
+  const candidates = prioritizeSourceFilePaths(paths, rankingData);
 
   // Fetch file contents in batches of 10 to avoid overwhelming the API
   const files: RawSourceFile[] = [];
+  const failedPaths: string[] = [];
   const BATCH_SIZE = 10;
 
   for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
     const batch = candidates.slice(i, i + BATCH_SIZE);
     const results = await Promise.all(
-      batch.map(async (item) => {
-        const content = await fetchFileContent(repo, item.path, token);
-        if (!content) return null;
-        return { path: item.path, content, size: item.size } satisfies RawSourceFile;
-      }),
+      batch.map(async (item) => ({ item, result: await fetchFileContentDetailed(repo, item.path, token) })),
     );
-    for (const r of results) {
-      if (r) files.push(r);
+    for (const { item, result } of results) {
+      if (result.ok) {
+        files.push({ path: item.path, content: result.content, size: item.size });
+      } else if (result.reason === 'rate_limited' || result.reason === 'forbidden') {
+        // GitHub reports rate limits as 403 too; further requests would only extend them.
+        throw new Error(`GitHub refused source file requests (${result.reason}). Please try again later.`);
+      } else if (result.reason !== 'not_found' && result.reason !== 'too_large') {
+        failedPaths.push(item.path);
+      }
     }
   }
 
-  return { files: prioritizeFetchedSourceFiles(files, rankingData), headSha };
+  if (files.length === 0 && failedPaths.length > 0) {
+    throw new Error('GitHub returned none of the source files. Please try again later.');
+  }
+
+  return { files: prioritizeFetchedSourceFiles(files, rankingData), headSha, failedPaths };
 }
 
 /** Fetch all data sources for a repository */

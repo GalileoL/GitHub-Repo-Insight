@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import { MAX_SOURCE_FILE_BYTES } from '../limits.js';
 import type { Chunk, ChunkMetadata, ExtractedCodeFacts } from '../types.js';
 
 // ═══ Constants ══════════════════════════════════════════════════
@@ -8,46 +9,78 @@ const SYMBOL_NAMES_LIMIT = 64;
 const SYMBOL_NAME_MAX_LENGTH = 80;
 const INTERNAL_HELPERS_LIMIT = 10;
 
-/** Directories to include for code summary indexing */
-const INCLUDE_DIRS = ['src/', 'lib/', 'api/'];
+const TS_JS_EXTENSIONS = new Set(['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs']);
+const SOURCE_EXTENSIONS = new Set([...TS_JS_EXTENSIONS, 'py', 'go', 'rs', 'java', 'kt']);
 
-/** Patterns to exclude from code summary indexing */
-const EXCLUDE_PATTERNS = [
-  /\.test\./,
-  /\.spec\./,
-  /\/dist\//,
-  /\/build\//,
-  /\/coverage\//,
-  /\/node_modules\//,
-  /\.min\./,
-  /\.d\.ts$/,
-  /\/vendor\//,
-  /\/__fixtures__\//,
-  /\/__mocks__\//,
+const TEST_DIRS = new Set([
+  'test', 'tests', '__tests__', 'testdata', 'spec', 'specs', 'e2e',
+  'fixtures', '__fixtures__', 'mocks', '__mocks__', '__snapshots__',
+]);
+
+/** Directory names that never hold first-party source, at any depth. */
+const EXCLUDED_DIRS = new Set([
+  // Vendored
+  'vendor', '_vendor', 'vendored', 'third_party', 'third-party', 'node_modules', 'bower_components',
+  'site-packages', 'venv',
+  // Generated or built
+  'dist', 'compiled', 'precompiled', 'generated', '__generated__', '_generated', '__pycache__',
+]);
+
+/**
+ * Build output names that are also common module names. Output is never below or above a
+ * src/ directory, and Python and Go tools do not write source into these.
+ */
+const BUILD_DIRS = new Set(['build', 'out', 'target', 'coverage']);
+
+const EXCLUDED_FILE_PATTERNS = [
+  /\.(?:test|spec|e2e)\./,
+  /_test\.(?:go|py)$/,
+  /^test_.*\.py$/,
+  /^(?:tests|conftest)\.py$/,
+  /(?:Test|Tests|IT)\.(?:java|kt)$/,
+  /[.-]min\./,
+  /\.bundle\./,
+  /\.d\.[cm]?ts$/,
+  /\.(?:gen|generated|g)\./,
+  /\.pb(?:\.\w+)*\.go$/,
+  /_pb2(?:_grpc)?\.py$/,
+  /^zz_generated/,
+  /[._]generated\.\w+$/,
 ];
-
-/** Max file size in bytes to consider for indexing */
-const MAX_FILE_SIZE = 100_000; // 100KB
 
 // ═══ File Filtering ═════════════════════════════════════════════
 
 /** Check if a file path should be included for code summary indexing */
 export function shouldIndexFile(filePath: string, fileSize?: number): boolean {
-  if (fileSize !== undefined && fileSize > MAX_FILE_SIZE) return false;
+  if (fileSize !== undefined && (fileSize === 0 || fileSize > MAX_SOURCE_FILE_BYTES)) return false;
 
-  const normalizedPath = filePath.replace(/\\/g, '/');
+  const dirs = filePath.replace(/\\/g, '/').split('/');
+  const fileName = dirs.pop() ?? '';
 
-  const inAllowedDir = INCLUDE_DIRS.some((dir) => normalizedPath.startsWith(dir));
-  if (!inAllowedDir) return false;
+  if (!SOURCE_EXTENSIONS.has(getExtension(fileName))) return false;
+  if (EXCLUDED_FILE_PATTERNS.some((pattern) => pattern.test(fileName))) return false;
+  if (/^\d{4}_.*\.py$/.test(fileName) && dirs.at(-1) === 'migrations') return false;
 
-  if (EXCLUDE_PATTERNS.some((pattern) => pattern.test(normalizedPath))) return false;
+  const names = dirs.map((dir) => dir.toLowerCase());
+  if (names.some((name) => name.startsWith('.') || EXCLUDED_DIRS.has(name))) return false;
 
-  // Only index known source file extensions
-  const ext = normalizedPath.split('.').pop()?.toLowerCase();
-  const allowedExts = new Set(['ts', 'tsx', 'js', 'jsx', 'py', 'go', 'rs', 'java', 'kt']);
-  if (!ext || !allowedExts.has(ext)) return false;
+  // Maven and Gradle keep tests out of src/main, so a `test` package there is real code.
+  const mainIndex = names.findIndex((name, i) => name === 'src' && names[i + 1] === 'main');
+  if ((mainIndex === -1 ? names : names.slice(0, mainIndex)).some((name) => TEST_DIRS.has(name))) return false;
 
-  return true;
+  const mayBeBuildOutput = !names.includes('src') && !/\.(?:py|go)$/i.test(fileName);
+  return !(mayBeBuildOutput && names.some((name) => BUILD_DIRS.has(name)));
+}
+
+function getExtension(filePath: string): string {
+  return filePath.split('.').pop()?.toLowerCase() ?? '';
+}
+
+/** Detect generated or minified code that its path does not give away. */
+function isGeneratedContent(content: string): boolean {
+  const header = content.slice(0, 1000);
+  if (/^\s*(?:\/\/|\/?\*|#).*(?:@generated\b|\bcode generated\b.*\bdo not edit\b)/im.test(header)) return true;
+  return content.length > 5000 && content.length / content.split('\n').length > 500;
 }
 
 // ═══ AST Extraction (TypeScript/JavaScript) ═════════════════════
@@ -103,9 +136,30 @@ function getClassSignature(node: ts.ClassDeclaration, sourceFile: ts.SourceFile)
   return `class ${name}${methodsSummary}`;
 }
 
+function getCommonJsExports(expression: ts.Expression): string[] {
+  const names: string[] = [];
+  let node = expression;
+  // Chained form: `exports = module.exports = createApp`
+  while (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+    const match = /^(?:module\.)?exports(?:\.([\w$]+))?$/.exec(node.left.getText());
+    if (match?.[1]) {
+      names.push(match[1]);
+    } else if (match) {
+      let value = node.right;
+      while (ts.isBinaryExpression(value)) value = value.right;
+      if (ts.isIdentifier(value)) names.push(value.text);
+      else if (ts.isObjectLiteralExpression(value)) {
+        names.push(...value.properties.flatMap((p) => (p.name && ts.isIdentifier(p.name) ? [p.name.text] : [])));
+      } else names.push('default');
+    }
+    node = node.right;
+  }
+  return [...new Set(names)];
+}
+
 function getLeadingJSDoc(sourceFile: ts.SourceFile): string | null {
   const text = sourceFile.getFullText();
-  const match = /^\/\*\*\s*([\s\S]*?)\s*\*\//.exec(text);
+  const match = /^\/\*\*([\s\S]*?)\*\//.exec(text);
   if (!match) return null;
   return match[1]
     .split('\n')
@@ -117,7 +171,7 @@ function getLeadingJSDoc(sourceFile: ts.SourceFile): string | null {
 
 /** Extract structured facts from a TypeScript/JavaScript source file */
 export function extractTsFacts(filePath: string, content: string): ExtractedCodeFacts {
-  const isTypeScript = /\.tsx?$/.test(filePath);
+  const isTypeScript = /\.(?:tsx?|[cm]ts)$/.test(filePath);
   const language = isTypeScript ? 'typescript' : 'javascript';
 
   const sourceFile = ts.createSourceFile(
@@ -162,6 +216,12 @@ export function extractTsFacts(filePath: string, content: string): ExtractedCode
       } else {
         exports.push('default');
       }
+      continue;
+    }
+
+    // CommonJS: `module.exports = name`, `exports.name = ...`
+    if (ts.isExpressionStatement(stmt)) {
+      exports.push(...getCommonJsExports(stmt.expression));
       continue;
     }
 
@@ -249,12 +309,14 @@ export function extractTsFacts(filePath: string, content: string): ExtractedCode
 
 // ═══ Regex Fallback (non-TS/JS) ═════════════════════════════════
 
+// Rules run on untrusted files: no part may match across lines, and repetitions are
+// bounded, so that matching stays linear.
 const REGEX_RULES: Record<string, RegExp[]> = {
   py: [/^(?:def|class|async def)\s+(\w+)/gm],
-  go: [/^func\s+(\w+)/gm, /^type\s+(\w+)\s+(?:struct|interface)/gm],
-  rs: [/^pub\s+(?:fn|struct|enum|trait)\s+(\w+)/gm],
-  java: [/^public\s+(?:class|interface|enum)\s+(\w+)/gm],
-  kt: [/^(?:class|interface|object|fun)\s+(\w+)/gm],
+  go: [/^func[ \t]+(?:\([^)\n]*\)[ \t]*)?(\w+)/gm, /^type[ \t]+(\w+)/gm],
+  rs: [/^(?:pub(?:\([^)\n]*\))?[ \t]+)?(?:(?:async|const|unsafe|extern[ \t]+"[^"\n]*")[ \t]+){0,4}(?:fn|struct|enum|trait|type)[ \t]+(\w+)/gm],
+  java: [/^(?:@[\w.]+(?:\([^)\n]*\))?[ \t]+){0,4}(?:(?:public|abstract|final|sealed|non-sealed|strictfp)[ \t]+){0,4}(?:class|interface|@interface|enum|record)[ \t]+(\w+)/gm],
+  kt: [/^(?:@[\w.:]+(?:\([^)\n]*\))?[ \t]+){0,4}(?:(?:public|internal|private|abstract|open|final|sealed|data|enum|value|inline|suspend|operator|infix|tailrec|annotation|fun)[ \t]+){0,6}(?:class|interface|object|fun)[ \t]+(?:<[^>\n]*>[ \t]*)?(?:[\w<>?, .]+\.)?(\w+)/gm],
 };
 
 /** Extract basic facts from non-TS/JS files using regex */
@@ -296,8 +358,7 @@ export function extractRegexFacts(filePath: string, content: string): ExtractedC
 
 /** Extract code facts from a source file, choosing strategy by extension */
 export function extractCodeFacts(filePath: string, content: string): ExtractedCodeFacts {
-  const ext = filePath.split('.').pop()?.toLowerCase() ?? '';
-  if (['ts', 'tsx', 'js', 'jsx'].includes(ext)) {
+  if (TS_JS_EXTENSIONS.has(getExtension(filePath))) {
     return extractTsFacts(filePath, content);
   }
   return extractRegexFacts(filePath, content);
@@ -375,6 +436,11 @@ function normalizeChunkPath(filePath: string): string {
   return filePath.normalize('NFC').replaceAll(':', '%3A');
 }
 
+/** Chunk ID for a source file's summary */
+export function codeChunkId(repo: string, filePath: string): string {
+  return `${repo}:code:${normalizeChunkPath(filePath)}`;
+}
+
 function buildGithubBlobUrl(repo: string, filePath: string, commitSha?: string): string {
   const encodedPath = filePath
     .normalize('NFC')
@@ -414,7 +480,7 @@ export function buildCodeSummaryChunk(
   };
 
   return {
-    id: `${repo}:code:${normalizeChunkPath(facts.filePath)}`,
+    id: codeChunkId(repo, facts.filePath),
     content: summaryText,
     metadata,
   };
@@ -437,12 +503,12 @@ export function chunkCodeSummaries(
   const chunks: Chunk[] = [];
 
   for (const file of files) {
-    if (!shouldIndexFile(file.path, file.size)) continue;
+    if (!shouldIndexFile(file.path, file.size) || isGeneratedContent(file.content)) continue;
 
     try {
       const facts = extractCodeFacts(file.path, file.content);
-      // Skip files with no meaningful exports or symbols
-      if (facts.exports.length === 0 && facts.symbolSignatures.length === 0) continue;
+      // Skip files that declare nothing
+      if (facts.exports.length + facts.symbolSignatures.length + facts.internalHelpers.length === 0) continue;
 
       chunks.push(buildCodeSummaryChunk(repo, facts, commitSha));
     } catch (err) {

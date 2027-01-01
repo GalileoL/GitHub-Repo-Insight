@@ -51,7 +51,7 @@ Keep it up to date when architecture, APIs, or conventions change.
 - API endpoints:
   - `api/auth/[action].ts`: consolidated auth endpoint for `start|github|session|logout`; kept to one function because Vercel Hobby deployments fail above 12 serverless functions
   - `api/rag/ask.ts`: auth, validation, rate-limit, retrieval, **conditional query rewrite**, **code fetch stage**, streaming/non-streaming answer, eval event writes
-- `api/rag/ingest.ts`: fetch GitHub data via a GraphQL repository snapshot, chunk (including **code_summary**), embed, upsert (REST fallback only when needed); successful responses now surface `codeSummaryCount` plus `codeSummaryFailed/codeSummaryFailureReason` when source indexing degrades
+- `api/rag/ingest.ts`: fetch GitHub data via a GraphQL repository snapshot, chunk (including **code_summary**), embed, upsert (REST fallback only when needed); successful responses now surface `codeSummaryCount` plus `codeSummaryFailed/codeSummaryFailureReason` when source indexing degrades. One run per repo at a time (409 otherwise); new chunks are upserted before stale ones are deleted (see section 16)
 - `api/rag/resume.ts`: resume interrupted SSE answer streams from Redis checkpoints (partial answer + exact prompt context); when a snapshot is missing it rebuilds retrieval, re-runs code-fetch enrichment for code queries, writes eval events, and updates code-fetch alert streaks
   - `api/rag/share.ts` / `api/rag/share/[id].ts`: persist and load share links from Redis; share creation writes eval feedback
   - `api/rag/status.ts`: indexed/chunk count
@@ -266,6 +266,7 @@ Single JSON log line per request with: mode, reasonCodes, rewriteScore, riskScor
 - `rag:usage:<login>:<YYYY-MM-DD>`: ask quota counter, 48h TTL
 - `rag:ingest:<login>:<YYYY-MM-DD>`: ingest quota counter, 48h TTL
 - `rag:chunk-count:<repo>`: cached indexed chunk count for status/fast-fail checks
+- `rag:ingest-lock:<indexKey>`: token of the running ingest, 5 min TTL, renewed before writing and before stale cleanup
 - `rag:stream:snapshot:<requestId>`: SSE resume snapshot (repo/question/context/sources), 5 min TTL
 - `rag:stream:progress:<requestId>`: SSE progress checkpoint (lastSeq/partialAnswer), 5 min TTL
 - `rag:stream:<requestId>`: legacy combined session key kept for backwards compatibility
@@ -369,8 +370,12 @@ Update this file when any of these changes happen:
 Ingest now extracts code summaries from TS/JS source files (+ regex fallback for other languages) and stores them as `code_summary` chunks. When a user asks a code-related question, the ask pipeline fetches actual source files on demand for accurate answers.
 
 ### Ingest Changes
-- File tree fetched from GitHub Contents API; filtered to `src/**`, `lib/**`, `api/**`; capped at 200 files
-- Two-phase priority: (1) hard-protected entry points (`api/**/*.ts`, `lib/**/index.ts`, `src/App.tsx`), (2) remaining slots sorted by `changeFrequency×0.4 + prHitCount×0.3 + exportCount×0.2 + fileSizeInverse×0.1`
+- File tree fetched from the GitHub Trees API; `shouldIndexFile` accepts any layout and excludes tests, vendored, generated, build and minified files by directory or file name. `chunkCodeSummaries` also drops files whose content is marked generated or looks minified
+- Limits live in `lib/rag/limits.ts`: 300 files, 250 KB per file, 12 MB of source, 80 README chunks, 1,200 chunks per repo
+- Selection order (`prioritizeSourceFilePaths`): entry points (up to half the cap), files touched by recent PRs/commits (up to half), one file per directory in turn, then docs/examples/scripts
+- Embedding requests are batched by UTF-8 byte length, an upper bound on tokens (`lib/rag/embeddings/index.ts`)
+- Re-index order: lock → fetch → embed → access recheck → upsert → delete stale → unlock. Stale chunks are found by listing what is stored, so leftovers of a failed run go away on the next one. Chunks whose source GitHub failed to return (`getUnverifiedChunkIds`) are kept
+- README and commit chunk IDs are positional, so they must stay within the first 100-vector upsert request
 - Code summary chunk ID format: `{repo}:code:{normalizedFilePath}` where `filePath` is NFC-normalized and `:` is escaped as `%3A`
 - `symbolNames` (capped), `symbolsTruncated`, `language`, `summaryTruncated` stored in metadata
 
