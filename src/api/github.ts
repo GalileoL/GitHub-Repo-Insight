@@ -1,4 +1,5 @@
 import { GITHUB_API_BASE } from '../constants';
+import { fetchWithTokenRetry, SessionTokenError } from './session-token';
 import type { RateLimit } from '../types/github';
 
 let latestRateLimit: RateLimit | null = null;
@@ -108,7 +109,7 @@ function normalizeHeaders(headers?: HeadersInit): Record<string, string> {
 }
 
 async function githubGraphql<T>(query: string, variables: Record<string, string>): Promise<T> {
-  const response = await fetch('/api/github', {
+  const response = await fetchWithTokenRetry('/api/github', {
     method: 'POST',
     headers: {
       ...buildGitHubHeaders(),
@@ -375,7 +376,7 @@ async function fetchGitHubResponse(url: string, init: RequestInit, cacheable: bo
     ...(cached?.etag ? { 'If-None-Match': cached.etag } : {}),
   };
 
-  const response = await fetch(proxyUrl.toString(), {
+  const response = await fetchWithTokenRetry(proxyUrl.toString(), {
     ...init,
     headers,
   });
@@ -515,7 +516,9 @@ export const githubApi = {
   getRepoSnapshot: async (owner: string, repo: string): Promise<DashboardRepoSnapshot> => {
     try {
       return await fetchDashboardRepoSnapshot(owner, repo);
-    } catch {
+    } catch (error) {
+      // REST would be turned down the same way, after another round of retries.
+      if (error instanceof SessionTokenError) throw error;
       // GitHub rejects anonymous GraphQL; REST also gives the more useful error if it fails too.
       return fetchRestRepoSnapshot(owner, repo);
     }

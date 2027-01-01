@@ -1,5 +1,6 @@
 import { CircleAlert } from 'lucide-react';
 import { useAuthStore } from '../../store/auth';
+import { SignInAgain } from './SignInAgain';
 
 interface ErrorStateProps {
   message: string;
@@ -15,6 +16,7 @@ export function ErrorState({ message, isRateLimit, onRetry }: ErrorStateProps) {
       <div className="flex max-w-md flex-col items-center gap-2">
         <CircleAlert className="size-[18px] text-danger" strokeWidth={1.5} aria-hidden="true" />
         <p className="text-text-secondary">{message}</p>
+        <SignInAgain message={message} />
         {isRateLimit && !isAuthenticated && (
           <p className="text-text-muted">
             Sign in with GitHub to raise the API limit from 60 to 5,000 requests an hour

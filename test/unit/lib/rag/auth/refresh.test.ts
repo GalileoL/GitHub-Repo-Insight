@@ -39,7 +39,7 @@ import {
   clearGitHubSession,
   establishGitHubSession,
   getActiveSessionUser,
-  getGitHubAccessToken,
+  resolveGitHubToken,
   revokeAllSessions,
 } from '../../../../../lib/rag/auth/index.js';
 
@@ -75,6 +75,9 @@ function response() {
     getHeader: (name: string) => headers[name],
   } as never;
 }
+
+const getGitHubAccessToken = async (...args: Parameters<typeof resolveGitHubToken>) =>
+  (await resolveGitHubToken(...args)).token;
 
 type Res = { getHeader: (name: string) => string | string[] | undefined };
 const cookiesOf = (res: Res) => [res.getHeader('Set-Cookie') ?? []].flat();

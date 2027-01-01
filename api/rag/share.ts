@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { authenticateRequest } from '../../lib/rag/auth/index.js';
+import { sendUnauthenticated } from '../../lib/rag/auth/token-unavailable.js';
 import { setShareEntry, writeEvalFeedback } from '../../lib/rag/storage/index.js';
 import type { ChunkType, Source } from '../../lib/rag/types.js';
 import {
@@ -60,7 +61,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const auth = await authenticateRequest(req, res);
   if (!auth.authenticated) {
-    return res.status(401).json({ error: auth.error });
+    return sendUnauthenticated(res, auth);
   }
 
   const { repo, question, answer, sources, requestId } = req.body ?? {};

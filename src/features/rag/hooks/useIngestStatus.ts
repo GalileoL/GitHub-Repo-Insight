@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { retryQuery } from '../../../api/session-token';
 import { fetchIngestStatus, ingestRepo } from '../api/rag';
 
 export function useIngestStatus(repo: string, login: string | undefined) {
@@ -7,7 +8,7 @@ export function useIngestStatus(repo: string, login: string | undefined) {
     queryFn: () => fetchIngestStatus(repo),
     enabled: !!login,
     staleTime: 60_000,
-    retry: 1,
+    retry: retryQuery,
   });
 }
 

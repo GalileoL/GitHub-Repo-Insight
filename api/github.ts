@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getGitHubAccessToken } from '../lib/rag/auth/index.js';
+import { resolveGitHubToken } from '../lib/rag/auth/index.js';
+import { sendTokenUnavailable } from '../lib/rag/auth/token-unavailable.js';
 
 const GITHUB_API_BASE = 'https://api.github.com';
 
@@ -64,7 +65,11 @@ async function forwardToGitHub(
   method: 'GET' | 'POST',
   body?: Record<string, unknown>,
 ): Promise<void> {
-  const token = await getGitHubAccessToken(req, res);
+  const { token, unusable } = await resolveGitHubToken(req, res);
+  if (unusable) {
+    sendTokenUnavailable(res, unusable);
+    return;
+  }
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
