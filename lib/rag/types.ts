@@ -63,6 +63,10 @@ export interface IngestResponse {
   codeSummaryCount?: number;
   codeSummaryFailed?: boolean;
   codeSummaryFailureReason?: string;
+  /** Source files missing from this run because GitHub failed to return them */
+  sourceFilesFailed?: number;
+  /** The new index is live, but outdated chunks remain until the next re-index */
+  staleCleanupFailed?: boolean;
 }
 
 /** Response from the /api/rag/status endpoint */
@@ -87,6 +91,8 @@ export interface RawRepoData {
   releases: RawRelease[];
   commits: RawCommit[];
   sourceFiles?: RawSourceFile[];
+  /** Selected source files GitHub failed to return, as opposed to files that are gone */
+  failedSourcePaths?: string[];
   headSha?: string;
 }
 
@@ -111,6 +117,7 @@ export interface RawPull {
   created_at: string;
   user: string | null;
   labels: Array<{ name: string }>;
+  /** Undefined when the list was not fetched */
   changedFiles?: string[];
 }
 

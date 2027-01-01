@@ -10,8 +10,13 @@ const mocks = vi.hoisted(() => ({
   embedTexts: vi.fn(),
   prewarmEmbeddings: vi.fn(),
   upsertChunks: vi.fn(),
-  deleteRepoChunks: vi.fn(),
+  deleteStaleRepoChunks: vi.fn(),
+  countRepoChunks: vi.fn(),
+  acquireIngestLock: vi.fn(),
+  renewIngestLock: vi.fn(),
+  releaseIngestLock: vi.fn(),
   setRepoChunkCount: vi.fn(),
+  clearRepoChunkCount: vi.fn(),
   normalizeRepo: vi.fn((repo: string) => repo.toLowerCase()),
   incrementAlertStreak: vi.fn(),
   resetAlertStreak: vi.fn(),
@@ -30,6 +35,7 @@ vi.mock('../../../../lib/rag/github/fetchers.js', () => ({
 
 vi.mock('../../../../lib/rag/chunking/index.js', () => ({
   chunkRepoData: mocks.chunkRepoData,
+  getUnverifiedChunkIds: () => [],
 }));
 
 vi.mock('../../../../lib/rag/embeddings/index.js', () => ({
@@ -46,8 +52,13 @@ vi.mock('../../../../lib/rag/auth/repo-access.js', () => ({
 
 vi.mock('../../../../lib/rag/storage/index.js', () => ({
   upsertChunks: mocks.upsertChunks,
-  deleteRepoChunks: mocks.deleteRepoChunks,
+  deleteStaleRepoChunks: mocks.deleteStaleRepoChunks,
+  countRepoChunks: mocks.countRepoChunks,
+  acquireIngestLock: mocks.acquireIngestLock,
+  renewIngestLock: mocks.renewIngestLock,
+  releaseIngestLock: mocks.releaseIngestLock,
   setRepoChunkCount: mocks.setRepoChunkCount,
+  clearRepoChunkCount: mocks.clearRepoChunkCount,
   normalizeRepo: mocks.normalizeRepo,
 }));
 
@@ -114,6 +125,9 @@ describe('api/rag/ingest handler', () => {
       commits: [],
     });
     mocks.incrementAlertStreak.mockResolvedValue(undefined);
+    mocks.deleteStaleRepoChunks.mockResolvedValue([]);
+    mocks.acquireIngestLock.mockResolvedValue(true);
+    mocks.renewIngestLock.mockResolvedValue(true);
     mocks.checkAndFireStreakAlert.mockResolvedValue(undefined);
     mocks.resetAlertStreak.mockResolvedValue(undefined);
   });
@@ -135,7 +149,7 @@ describe('api/rag/ingest handler', () => {
       codeSummaryFailed: true,
       chunksIndexed: 0,
     });
-    expect(mocks.deleteRepoChunks).not.toHaveBeenCalled();
+    expect(mocks.deleteStaleRepoChunks).not.toHaveBeenCalled();
     expect(mocks.upsertChunks).not.toHaveBeenCalled();
     expect(mocks.chunkRepoData).not.toHaveBeenCalled();
   });
@@ -164,7 +178,8 @@ describe('api/rag/ingest handler', () => {
 
     expect(res.statusCode).toBe(200);
     expect(mocks.fetchRepoData).toHaveBeenCalledWith('org/secret', 'gh-token');
-    expect(mocks.deleteRepoChunks).toHaveBeenCalledWith('private:42');
+    expect(mocks.deleteStaleRepoChunks).toHaveBeenCalledWith('private:42', new Set(['private:42:readme:0']), expect.any(Function));
+    expect(mocks.acquireIngestLock).toHaveBeenCalledWith('private:42', expect.any(String));
     expect(mocks.setRepoChunkCount).toHaveBeenCalledWith('private:42', 1);
     expect(mocks.upsertChunks.mock.calls[0][0]).toEqual([
       expect.objectContaining({ id: 'private:42:readme:0', metadata: expect.objectContaining({ repo: 'private:42' }) }),
@@ -188,7 +203,7 @@ describe('api/rag/ingest handler', () => {
     await handler({ method: 'POST', body: { repo: 'org/product' } } as never, res as never);
 
     expect(res.statusCode).toBe(status);
-    expect(mocks.deleteRepoChunks).not.toHaveBeenCalled();
+    expect(mocks.deleteStaleRepoChunks).not.toHaveBeenCalled();
     expect(mocks.upsertChunks).not.toHaveBeenCalled();
     expect(mocks.setRepoChunkCount).not.toHaveBeenCalled();
   });
@@ -202,7 +217,7 @@ describe('api/rag/ingest handler', () => {
     await handler({ method: 'POST', body: { repo: 'owner/repo' } } as never, res as never);
 
     expect(res.statusCode).toBe(200);
-    expect(mocks.deleteRepoChunks).toHaveBeenCalledWith('owner/repo');
+    expect(mocks.deleteStaleRepoChunks).toHaveBeenCalledWith('owner/repo', new Set(), expect.any(Function));
     expect(mocks.setRepoChunkCount).toHaveBeenCalledWith('owner/repo', 0);
   });
 });
