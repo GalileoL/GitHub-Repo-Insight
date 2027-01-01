@@ -309,14 +309,14 @@ export function extractTsFacts(filePath: string, content: string): ExtractedCode
 
 // ═══ Regex Fallback (non-TS/JS) ═════════════════════════════════
 
-// Rules run on untrusted files: no part may match across lines, and repetitions are
-// bounded, so that matching stays linear.
+// Rules run on untrusted files. To keep matching linear, no part may match across lines,
+// repetitions are bounded, and two neighbouring parts must not both match spaces.
 const REGEX_RULES: Record<string, RegExp[]> = {
   py: [/^(?:def|class|async def)\s+(\w+)/gm],
   go: [/^func[ \t]+(?:\([^)\n]*\)[ \t]*)?(\w+)/gm, /^type[ \t]+(\w+)/gm],
   rs: [/^(?:pub(?:\([^)\n]*\))?[ \t]+)?(?:(?:async|const|unsafe|extern[ \t]+"[^"\n]*")[ \t]+){0,4}(?:fn|struct|enum|trait|type)[ \t]+(\w+)/gm],
   java: [/^(?:@[\w.]+(?:\([^)\n]*\))?[ \t]+){0,4}(?:(?:public|abstract|final|sealed|non-sealed|strictfp)[ \t]+){0,4}(?:class|interface|@interface|enum|record)[ \t]+(\w+)/gm],
-  kt: [/^(?:@[\w.:]+(?:\([^)\n]*\))?[ \t]+){0,4}(?:(?:public|internal|private|abstract|open|final|sealed|data|enum|value|inline|suspend|operator|infix|tailrec|annotation|fun)[ \t]+){0,6}(?:class|interface|object|fun)[ \t]+(?:<[^>\n]*>[ \t]*)?(?:[\w<>?, .]+\.)?(\w+)/gm],
+  kt: [/^(?:@[\w.:]+(?:\([^)\n]*\))?[ \t]+){0,4}(?:(?:public|internal|private|abstract|open|final|sealed|data|enum|value|inline|suspend|operator|infix|tailrec|annotation|fun)[ \t]+){0,6}(?:class|interface|object|fun)[ \t]+(?:<[^>\n]*>[ \t]*)?(?:[\w<>?][\w<>?, .]*\.)?(\w+)/gm],
 };
 
 /** Extract basic facts from non-TS/JS files using regex */

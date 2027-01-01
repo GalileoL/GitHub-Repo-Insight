@@ -895,7 +895,8 @@ export async function fetchFileContentDetailed(
  * Fetch source files for code summary indexing, with cap and priority.
  *
  * Files that fail for transient reasons are listed in `failedPaths`, so the caller does
- * not mistake them for deleted ones. Throws when GitHub stops serving files altogether.
+ * not mistake them for deleted ones. Throws when GitHub refuses requests or most
+ * files fail, since the result would be too incomplete to call an index.
  */
 export async function fetchRepoSourceFiles(
   repo: string,
@@ -927,8 +928,13 @@ export async function fetchRepoSourceFiles(
     }
   }
 
-  if (files.length === 0 && failedPaths.length > 0) {
-    throw new Error('GitHub returned none of the source files. Please try again later.');
+  if (failedPaths.length > candidates.length / 2) {
+    throw new Error(`GitHub failed to return ${failedPaths.length} of ${candidates.length} source files. Please try again later.`);
+  }
+  if (failedPaths.length > 0) {
+    console.warn(JSON.stringify({
+      type: 'ingest_source_files_failed', repo, failed: failedPaths.length, selected: candidates.length,
+    }));
   }
 
   return { files: prioritizeFetchedSourceFiles(files, rankingData), headSha, failedPaths };

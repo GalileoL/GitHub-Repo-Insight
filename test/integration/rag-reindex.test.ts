@@ -182,7 +182,7 @@ describe('re-indexing', () => {
 
   it('keeps the old chunk of a file GitHub failed to return, and counts it', async () => {
     serve(['a.go'], 'V2', ['b.go', 'never-indexed.go']);
-    expect((await ingest()).statusCode).toBe(200);
+    expect((await ingest()).body).toMatchObject({ status: 'ok', sourceFilesFailed: 2 });
     expect(await readIndex()).toEqual({ 'a.go': 'V2', 'b.go': 'V1' });
     expect(await countRepoChunks(KEY)).toBe(2);
   });

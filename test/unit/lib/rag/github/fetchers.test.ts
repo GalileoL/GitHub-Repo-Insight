@@ -428,9 +428,11 @@ describe('fetchRepoSourceFiles', () => {
     expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(11);
   });
 
-  it('fails when no file could be fetched', async () => {
-    mockGitHub(['pkg/a.go'], () => new Response('', { status: 500 }));
-    await expect(fetchRepoSourceFiles('owner/repo', 'token')).rejects.toThrow('none of the source files');
+  it('fails when most files could not be fetched', async () => {
+    mockGitHub(['pkg/a.go', 'pkg/b.go', 'pkg/c.go'], (path) => (
+      path === 'pkg/a.go' ? new Response('func A() {}') : new Response('', { status: 500 })
+    ));
+    await expect(fetchRepoSourceFiles('owner/repo', 'token')).rejects.toThrow('2 of 3 source files');
   });
 });
 

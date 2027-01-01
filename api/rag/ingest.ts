@@ -229,6 +229,7 @@ async function ingestRepo(
         codeSummaryCount: chunks.filter((chunk) => chunk.metadata.type === 'code_summary').length,
         codeSummaryFailed,
         codeSummaryFailureReason,
+        sourceFilesFailed: rawData.failedSourcePaths?.length ?? 0,
         staleCleanupFailed,
       },
     };

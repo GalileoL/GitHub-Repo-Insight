@@ -469,6 +469,30 @@ describe('chunkCodeSummaries', () => {
     expect(performance.now() - start).toBeLessThan(1500);
   });
 
+  it.each([
+    ['a.kt', 'fun ', ' '],
+    ['a.kt', 'fun ', 'a '],
+    ['a.kt', 'fun ', 'a.'],
+    ['a.kt', 'fun <', '<'],
+    ['a.kt', '', 'public '],
+    ['a.kt', '', '@A( '],
+    ['a.rs', 'pub(', ' '],
+    ['a.rs', 'extern ', ' '],
+    ['a.rs', '', 'unsafe '],
+    ['a.java', '@A', '.a'],
+    ['a.java', 'public ', ' '],
+    ['a.go', 'func (', ' '],
+    ['a.go', 'func ', '('],
+    ['a.py', 'def ', ' '],
+  ])('scans %s with one very long line in linear time (%j + %j…)', (path, start, unit) => {
+    // Short lines after it keep the average too low for the minified-file check.
+    const padding = '\n'.repeat(600);
+    const line = start + unit.repeat(Math.floor((MAX_SOURCE_FILE_BYTES - padding.length - start.length) / unit.length));
+    const begin = performance.now();
+    chunkCodeSummaries('owner/repo', [{ path, content: `${line}${padding}`, size: MAX_SOURCE_FILE_BYTES }]);
+    expect(performance.now() - begin).toBeLessThan(1500);
+  });
+
   it('skips files that fail to parse without throwing', () => {
     const files = [
       { path: 'src/good.ts', content: 'export function ok() {}', size: 50 },

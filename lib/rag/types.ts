@@ -63,6 +63,8 @@ export interface IngestResponse {
   codeSummaryCount?: number;
   codeSummaryFailed?: boolean;
   codeSummaryFailureReason?: string;
+  /** Source files missing from this run because GitHub failed to return them */
+  sourceFilesFailed?: number;
   /** The new index is live, but outdated chunks remain until the next re-index */
   staleCleanupFailed?: boolean;
 }
