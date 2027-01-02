@@ -359,6 +359,35 @@ describe('api/rag/resume handler integration', () => {
     }));
   });
 
+  it('adds the release status note when it rebuilds context', async () => {
+    mocks.getStreamSession.mockResolvedValue({
+      requestId: 'req_123',
+      login: 'alice',
+      repo: 'owner/repo',
+      indexKey: 'owner/repo',
+      question: 'What is the latest version?',
+      lastSeq: 1,
+      partialAnswer: 'partial ',
+    });
+    mocks.countRepoChunks.mockResolvedValue(5);
+    mocks.classifyQuery.mockReturnValue({ category: 'changes', typeFilter: ['release'] });
+    mocks.hybridSearch.mockResolvedValue([{
+      chunk: {
+        id: 'r',
+        content: 'Release v2.0.0-canary.1',
+        metadata: { repo: 'public:1', type: 'release', title: 'Release', githubUrl: '', releaseName: 'v2.0.0-canary.1', tags: ['prerelease'] },
+      },
+      score: 1,
+    }]);
+
+    const req = createMockReq({ requestId: 'req_123', lastSeq: 1 });
+    const res = createMockRes();
+
+    await handler(req as never, res as never);
+
+    expect(mocks.generateAnswerStream.mock.calls[0][3]).toContain('[Release status]');
+  });
+
   it('returns 404 when the requested stream session is missing', async () => {
     mocks.getStreamSession.mockResolvedValue(null);
 
