@@ -4,6 +4,8 @@
  */
 const CODE = 'session_token_unavailable';
 const RETRY_DELAYS_MS = [1000, 2000, 4000];
+/** No new try starts later than this, however long each request takes. */
+const RETRY_WINDOW_MS = 15_000;
 
 export const SESSION_TOKEN_MESSAGE = 'GitHub access could not be renewed. Try again in a moment, or sign in again.';
 
@@ -38,6 +40,7 @@ function wait(ms: number, signal?: AbortSignal | null): Promise<void> {
 
 /** `fetch` that waits out a token renewal. The server turns these requests down before doing any work. */
 export async function fetchWithTokenRetry(...[input, init]: Parameters<typeof fetch>): Promise<Response> {
+  const deadline = Date.now() + RETRY_WINDOW_MS;
   for (let attempt = 0; ; attempt++) {
     const res = await (init ? fetch(input, init) : fetch(input));
     if (res.status !== 503 && res.status !== 401) return res;
@@ -46,7 +49,8 @@ export async function fetchWithTokenRetry(...[input, init]: Parameters<typeof fe
       .json()
       .catch(() => null)) as { code?: string; retryable?: boolean } | null;
     if (body?.code !== CODE) return res;
-    if (!body.retryable || attempt >= RETRY_DELAYS_MS.length) throw new SessionTokenError();
-    await wait(RETRY_DELAYS_MS[attempt], init?.signal);
+    const delay = RETRY_DELAYS_MS[attempt];
+    if (!body.retryable || delay === undefined || Date.now() + delay > deadline) throw new SessionTokenError();
+    await wait(delay, init?.signal);
   }
 }

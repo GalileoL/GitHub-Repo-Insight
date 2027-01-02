@@ -201,6 +201,30 @@ describe('a session without a usable token', () => {
     expect(apiCalls).toEqual([undefined]);
   });
 
+  it.each([
+    ['its refresh token has expired', { refreshTokenExpiresAt: Date.now() - 1 }],
+    ['its expired token has no refresh token', { refreshToken: undefined }],
+  ])('is final when %s, until the session check reports it', async (_name, overrides) => {
+    const cookie = sessionCookie(overrides);
+    expect((await call(githubHandler, request(cookie))).body).toMatchObject(final);
+    expect((await call(statusHandler, request(cookie))).body).toMatchObject(final);
+    expect(apiCalls).toEqual([]);
+
+    const check = await call(authHandler, request(cookie, { query: { action: 'session' } }));
+
+    expect(check.body).toEqual({ authenticated: false, user: null });
+    const reported = `${cookie}; ${cookiesSet(check)[0].split(';')[0]}`;
+    expect((await call(githubHandler, request(reported))).statusCode).toBe(200);
+  });
+
+  it('treats a rejected session that was also revoked as a visitor', async () => {
+    const cookie = await rejectedSession();
+    store.set('auth:revoked:sid:sid-1', '1');
+
+    expect((await call(githubHandler, request(cookie))).statusCode).toBe(200);
+    expect(apiCalls).toEqual([undefined]);
+  });
+
   it('leaves visitors without a session anonymous', async () => {
     const res = await call(githubHandler, request(undefined));
 

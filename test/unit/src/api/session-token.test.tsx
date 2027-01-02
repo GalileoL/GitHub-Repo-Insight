@@ -76,6 +76,15 @@ describe('a session whose token cannot be renewed', () => {
     expect({ ...localStorage }).toEqual(PRIVATE);
   });
 
+  it('stops retrying when the requests themselves are slow', async () => {
+    fetchMock.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(unavailable()), 10_000)));
+
+    const { error } = await settle(githubApi.getRepo('org', 'secret'));
+
+    expect(error).toBeInstanceOf(SessionTokenError);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('is not retried when GitHub will not renew the session', async () => {
     fetchMock.mockImplementation(async () => unavailable(false));
 

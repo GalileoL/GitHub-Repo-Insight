@@ -141,11 +141,30 @@ function readRenewal(req: VercelRequest, session: GitHubSessionPayload): Session
   return renewal?.sid === sessionKey(session) ? renewal : null;
 }
 
+/** No later request can get a token for this session. */
+function cannotBeRenewed(payload: GitHubSessionPayload): boolean {
+  const now = Date.now();
+  if (payload.refreshTokenExpiresAt && now > payload.refreshTokenExpiresAt) return true;
+  return !payload.refreshToken && !!payload.tokenExpiresAt && now > payload.tokenExpiresAt;
+}
+
+function applyRenewal(signedIn: GitHubSessionPayload, renewal: RefreshedTokens): GitHubSessionPayload {
+  return {
+    ...signedIn,
+    token: renewal.token,
+    refreshToken: renewal.refreshToken ?? signedIn.refreshToken,
+    tokenExpiresAt: renewal.tokenExpiresAt ?? signedIn.tokenExpiresAt,
+    refreshTokenExpiresAt: renewal.refreshTokenExpiresAt ?? signedIn.refreshTokenExpiresAt,
+  };
+}
+
 /** The sign-in of a session GitHub will not renew, until the session check has reported it. */
 function parseUnreportedEndedSession(req: VercelRequest): GitHubSessionPayload | null {
   const signedIn = parseSignInCookie(req);
-  const renewal = signedIn && readRenewal(req, signedIn);
-  return renewal && 'ended' in renewal && !renewal.reported ? signedIn : null;
+  if (!signedIn) return null;
+  const renewal = readRenewal(req, signedIn);
+  if (renewal && 'ended' in renewal) return renewal.reported ? null : signedIn;
+  return cannotBeRenewed(renewal ? applyRenewal(signedIn, renewal) : signedIn) ? signedIn : null;
 }
 
 /** The session with the tokens of its latest refresh. */
@@ -154,21 +173,8 @@ function parseSessionCookie(req: VercelRequest): GitHubSessionPayload | null {
   if (!signedIn) return null;
   const renewal = readRenewal(req, signedIn);
   if (renewal && 'ended' in renewal) return null;
-  const payload: GitHubSessionPayload = renewal
-    ? {
-        ...signedIn,
-        token: renewal.token,
-        refreshToken: renewal.refreshToken ?? signedIn.refreshToken,
-        tokenExpiresAt: renewal.tokenExpiresAt ?? signedIn.tokenExpiresAt,
-        refreshTokenExpiresAt: renewal.refreshTokenExpiresAt ?? signedIn.refreshTokenExpiresAt,
-      }
-    : signedIn;
-
-  if (payload.refreshTokenExpiresAt && Date.now() > payload.refreshTokenExpiresAt) {
-    return null;
-  }
-
-  return payload;
+  const payload = renewal ? applyRenewal(signedIn, renewal) : signedIn;
+  return cannotBeRenewed(payload) ? null : payload;
 }
 
 /** Check whether a specific session or all sessions for a user have been revoked. */
