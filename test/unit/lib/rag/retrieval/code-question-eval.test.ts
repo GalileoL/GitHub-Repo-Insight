@@ -142,6 +142,8 @@ describe('release and issue questions', () => {
     'What is the latest version?',
     '上一个版本是什么时候发布的？',
     "What's new in the newest release?",
+    '最近发布了什么？',
+    'What was released recently?',
   ])('cites the newest releases first: "%s"', async (question) => {
     const chunks = await retrieve(HISTORY, question);
 
@@ -152,6 +154,30 @@ describe('release and issue questions', () => {
 
   it('finds the named version rather than the newest', async () => {
     expect(releases(await retrieve(HISTORY, 'What is in release v5.0.0?'))[0]).toBe('v5.0.0');
+  });
+
+  it.each(['What is the latest v4 release?', '最新的 v4 版本是什么？', 'What is the latest 4.x release?'])(
+    'cites the newest of the asked release line: "%s"',
+    async (question) => {
+      const chunks = await retrieve(HISTORY, question);
+
+      expect(releases(chunks).slice(0, 2)).toEqual(['v4.22.3', 'v4.22.2']);
+    },
+  );
+
+  it('cites a pre-release first only when asked for one', async () => {
+    expect(releases(await retrieve(HISTORY, 'What is the latest beta release?'))[0]).toBe('v6.0.0-beta.1');
+  });
+
+  it('cites newly submitted issues', async () => {
+    expect(issues(await retrieve(HISTORY, '最近提交的 issue 有哪些？')).slice(0, 3)).toEqual([17, 16, 15]);
+  });
+
+  it('keeps two of each when both are asked for', async () => {
+    const chunks = await retrieve(HISTORY, 'What are the latest releases and issues?');
+
+    expect(releases(chunks).slice(0, 2)).toEqual(['v5.3.0', 'v4.22.3']);
+    expect(issues(chunks).slice(0, 2)).toEqual([17, 16]);
   });
 
   it.each([

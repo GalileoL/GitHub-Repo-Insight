@@ -165,6 +165,7 @@ const REPOS: Record<string, Chunk[]> = {
 
 /** Tag, publication date and body length of Express releases; older bodies are long too. */
 const releases: Array<[string, string, number]> = [
+  ['v6.0.0-beta.1', '2026-12-20', 600],
   ['v5.3.0', '2026-10-09', 3000],
   ['v4.22.3', '2026-09-14', 800],
   ['v4.22.2', '2026-05-11', 700],

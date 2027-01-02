@@ -68,14 +68,23 @@ export function rerank(
  * then the best matches, so a topic in the question ("recent issues about proxies") is
  * not lost to recency. `results` still carries the retrieval order, without boosts.
  */
-function selectAsked(scored: ScoredChunk[], results: ScoredChunk[], { types, latest }: AskedSources): ScoredChunk[] {
+function selectAsked(scored: ScoredChunk[], results: ScoredChunk[], asked: AskedSources): ScoredChunk[] {
+  const { types } = asked;
   return types.flatMap((type) => {
     const ofType = scored.filter((sc) => sc.chunk.metadata.type === type);
-    if (!latest) return ofType.slice(0, Math.floor(ASKED_SLOTS / types.length));
+    const isRelease = type === 'release';
+    const { version } = asked;
+    if (isRelease && version) {
+      // The named release first; recency boosts would otherwise favour a newer one.
+      const named = (sc: ScoredChunk) =>
+        (sc.chunk.metadata.releaseName ?? '').replace(/^v/i, '').startsWith(version);
+      ofType.sort((a, b) => Number(named(b)) - Number(named(a)));
+    }
+    if (!asked.latest || (isRelease && version)) return ofType.slice(0, Math.floor(ASKED_SLOTS / types.length));
 
-    const newest = [...ofType]
+    const newest = (isRelease ? inAskedLine(ofType, asked) : [...ofType])
       .sort((a, b) => byNewest(a.chunk.metadata, b.chunk.metadata))
-      .slice(0, Math.floor(NEWEST_SLOTS / types.length));
+      .slice(0, Math.ceil(NEWEST_SLOTS / types.length));
     const matching = [...results]
       .sort((a, b) => b.score - a.score)
       .map((sc) => ofType.find((o) => o.chunk.id === sc.chunk.id))
@@ -83,6 +92,18 @@ function selectAsked(scored: ScoredChunk[], results: ScoredChunk[], { types, lat
       .slice(0, Math.floor(MATCHING_SLOTS / types.length));
     return [...newest, ...matching];
   });
+}
+
+/** The releases "latest" can mean: the asked line, and stable ones unless asked otherwise. */
+function inAskedLine(releases: ScoredChunk[], { major, prereleases }: AskedSources): ScoredChunk[] {
+  const keepAny = (list: ScoredChunk[], keep: (sc: ScoredChunk) => boolean) => {
+    const kept = list.filter(keep);
+    return kept.length > 0 ? kept : [...list];
+  };
+  const line = major
+    ? keepAny(releases, (sc) => new RegExp(`^v?${major}\\.`, 'i').test(sc.chunk.metadata.releaseName ?? ''))
+    : releases;
+  return keepAny(line, (sc) => prereleases || !sc.chunk.metadata.tags?.includes('prerelease'));
 }
 
 /**
