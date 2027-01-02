@@ -9,7 +9,8 @@ export interface CodeTargets {
 }
 
 const PATH_RE = /(?:[\w@.-]+\/)*[\w@.-]+\.(?:tsx?|jsx?|[cm][jt]s|py|go|rs|java|kt)\b/g;
-const DIRECTORY_RE = /\b(?:[a-z0-9_-]+\/){2,}[a-z0-9_-]*/g;
+/** A conventional source root or a trailing slash, so "linux/mac/windows" is not a directory. */
+const DIRECTORY_RE = /\b(?:(?:src|lib|packages|apps?|api|pkg|internal|cmd|tests?)\/(?:[\w.-]+\/)*[\w-]+\/?|(?:[\w-]+\/){2,}(?![\w-]))/g;
 const MEMBER_RE = /\b[a-z_$][\w$]+\.[A-Za-z_$][\w$]+\b/g;
 const IDENTIFIER_RES = [
   /`([A-Za-z_$][\w$.]*)(?:\(\))?`/g,
@@ -21,11 +22,9 @@ const IDENTIFIER_RES = [
 
 /** Names of products that look like files or identifiers. */
 const PRODUCT_RE = /(?<![\w/.-])(?:next|node|vue|nuxt|express|react|nest|three|d3|chart|socket)\.(?:js|io)\b/gi;
-/** `Alpine.js`, `Discord.js`: a capitalised bare name is a product, not a file. */
-const CAPITALISED_PRODUCT_RE = /(?<![\w/.-])[A-Z][\w-]*\.(?:js|io)\b/g;
 const PRODUCT_WORDS = new Set([
   'javascript', 'typescript', 'github', 'gitlab', 'graphql', 'websocket', 'oauth', 'openai',
-  'devops', 'postgresql', 'mongodb', 'ios', 'macos', 'grpc',
+  'devops', 'postgresql', 'mongodb', 'ios', 'macos', 'grpc', 'iphone', 'ipad',
 ]);
 const NOT_MEMBER_RE = /\.(?:json|md|ya?ml|toml|lock|txt|html|css|com|org|dev|app)$/i;
 
@@ -44,8 +43,11 @@ export function stripNoise(query: string, repo?: string): string {
   if (repo) {
     const escaped = repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     text = text.replace(new RegExp(escaped, 'gi'), ' ');
+    // A dotted name such as `pdf.js` reads as a file, so drop it on its own too.
+    const name = escaped.split('/').pop()!;
+    if (name.includes('.')) text = text.replace(new RegExp(`(?<![\\w/.-])${name}(?![\\w/-])`, 'gi'), ' ');
   }
-  return text.replace(PRODUCT_RE, ' ').replace(CAPITALISED_PRODUCT_RE, ' ');
+  return text.replace(PRODUCT_RE, ' ');
 }
 
 export function extractCodeTargets(query: string, repo?: string): CodeTargets {
@@ -102,7 +104,8 @@ function parseQuestion(query: string, repo: string | undefined) {
 
 /**
  * Score code summaries against one question: exact file path, then symbol, then words
- * shared with the path and symbol names. 0 means no match by name.
+ * shared with the path and symbol names. 0 means no match by name; `exact` is false when
+ * only words are shared.
  */
 export function createCodeMatcher(query: string) {
   const parsed = new Map<string | undefined, ReturnType<typeof parseQuestion>>();
@@ -116,27 +119,32 @@ export function createCodeMatcher(query: string) {
     const path = filePath.toLowerCase();
     const names = new Set(symbolNames.map((s) => s.toLowerCase()));
     let score = 0;
+    let exact = false;
+    const add = (points: number) => {
+      score += points;
+      exact = true;
+    };
 
     for (const target of question.paths) {
       if (question.directories.has(target)) {
-        if (`/${path}`.includes(`/${target}/`)) score += 30;
+        if (`/${path}`.includes(`/${target}/`)) add(30);
       } else if (path === target || (target.includes('/') && path.endsWith(`/${target}`))) {
-        score += 100;
+        add(100);
       } else if (path.split('/').pop() === target) {
-        score += 60;
+        add(60);
       }
     }
     for (const symbol of question.symbols) {
-      if (names.has(symbol)) score += 40;
+      if (names.has(symbol)) add(40);
     }
     for (const [owner, property] of question.members) {
-      if (names.has(property)) score += 30;
-      if (names.has(owner)) score += 15;
+      if (names.has(property)) add(30);
+      if (names.has(owner)) add(15);
     }
 
     const known = new Set(tokens(`${filePath} ${symbolNames.join(' ')}`));
     score += 5 * question.words.filter((word) => known.has(word)).length;
 
-    return { score, targets: question.targets };
+    return { score, exact, targets: question.targets };
   };
 }

@@ -47,19 +47,18 @@ export function rerank(
 
   scored.sort((a, b) => b.score - a.score);
 
-  const selected = selectCode(results, query).slice(0, topK);
+  const code = selectCode(results, query).slice(0, topK);
   const others = scored
     .filter((sc) => sc.chunk.metadata.type !== 'code_summary')
-    .slice(0, topK - selected.length);
-
-  // Later stages read the first score as the best one, so reserved slots carry it.
-  const topScore = others[0]?.score ?? 0;
-  const code = selected.map((sc) => ({ ...sc, score: Math.max(sc.score, topScore) }));
+    .slice(0, topK - code.length);
 
   return [...code, ...others];
 }
 
-/** Summaries the question names, best first, plus the most similar of the rest. */
+/**
+ * Summaries to keep, in the order the code fetch stage should read them: those named by
+ * path or symbol, then the most similar one, then those sharing only words.
+ */
 function selectCode(results: ScoredChunk[], query: string): ScoredChunk[] {
   const matcher = createCodeMatcher(query);
   const bySimilarity = results
@@ -72,9 +71,11 @@ function selectCode(results: ScoredChunk[], query: string): ScoredChunk[] {
     .filter(({ score }) => score > 0 && score >= best * 0.4)
     .sort((a, b) => b.score - a.score)
     .slice(0, MAX_CODE_SLOTS - 1);
-  const nearest = bySimilarity.slice(0, named.length > 0 ? 1 : UNNAMED_CODE_SLOTS);
+  const ordered = named.length > 0
+    ? [...named.filter((m) => m.exact), bySimilarity[0], ...named.filter((m) => !m.exact)]
+    : bySimilarity.slice(0, UNNAMED_CODE_SLOTS);
 
-  return [...new Set([...named, ...nearest])].map(({ sc, targets }) => withAskedSymbolsFirst(sc, targets));
+  return [...new Set(ordered.map(({ sc }) => sc))].map((sc) => withAskedSymbolsFirst(sc, matcher(sc.chunk).targets));
 }
 
 /** The code fetch stage cuts its window around the first symbol found in the file. */

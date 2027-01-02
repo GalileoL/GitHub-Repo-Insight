@@ -79,6 +79,11 @@ describe('classifyQuery', () => {
     'Show me the code for the view lookup',
     'Is there a bug in compileETag?',
     'How is the new ImageOptimizerCache keyed?',
+    'Show me the code in App.js',
+    'What does App.js do?',
+    'Where is the setup code?',
+    'Where is the release script?',
+    'Where is the commit hook?',
   ])('treats a named file, function or code request as a code question: %s', (question) => {
     expect(classifyQuery(question).category).toBe('code');
   });
@@ -94,6 +99,9 @@ describe('classifyQuery', () => {
     ['Is there news about the project?', 'documentation'],
     ['What is the renewal policy?', 'documentation'],
     ['Why was the exchange rate provided?', 'general'],
+    ['What changed in lib/response.js recently?', 'changes'],
+    ['Does it run on linux/mac/windows?', 'general'],
+    ['Does it work on iPhone?', 'general'],
     ['Where are the release notes?', 'changes'],
     ['What components changed in the latest release?', 'changes'],
     ['Where are issues tracked?', 'community'],
@@ -108,6 +116,8 @@ describe('classifyQuery', () => {
   });
 
   it('ignores the repository name', () => {
+    expect(classifyQuery('What is discord.js?', 'discordjs/discord.js').category).toBe('documentation');
+    expect(classifyQuery('What is pdf.js used for?', 'mozilla/pdf.js').category).toBe('documentation');
     expect(classifyQuery('Summarize vercel/next.js', 'vercel/next.js').category).toBe('general');
     expect(classifyQuery('Summarize socketio/socket.io', 'socketio/socket.io').category).toBe('general');
   });

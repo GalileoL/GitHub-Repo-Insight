@@ -35,6 +35,13 @@ const CHANGE_WORDS = /\b(?:changes?|changed|recent(?:ly)?|latest|new(?:est)?|ver
 const COMMUNITY_WORDS = /\b(?:bugs?|community|themes?|common|frequent(?:ly)?|popular|most discussed|requested)\b/;
 const CODE_WORDS = /\b(?:files?|code|functions?|class(?:es)?|implement\w*)\b/;
 
+/** "setup code" or "release script" names code, not the documentation or the release. */
+const SOURCE_AS_ADJECTIVE = /\b(?:setup|install(?:ation)?|release|commit|issue|discussion)\s+(?=(?:code|script|hook|logic|handler|function|module|class)\b)/g;
+const HISTORY_WORDS = /\b(?:changed|recently|history)\b/;
+/** `App.js` may be a file and `Alpine.js` a product; the words before it tell them apart. */
+const CAPITALISED_NAME = /^[A-Z][\w-]*\.(?:js|io)$/;
+const FILE_CONTEXT = /\b(?:in|inside|from|of|does|explain|open|file)\s+`?$/i;
+
 /** A two-part capitalised word is as often a product ("PyTorch") as a class. */
 const AMBIGUOUS_SYMBOL = /^[A-Z][a-z0-9]*[A-Z][A-Za-z0-9]*$/;
 const THREE_PART_NAME = /^(?:[A-Z][a-z0-9]+){3,}$/;
@@ -47,6 +54,7 @@ function categorize(q: string, unnamed: string, namesCode: boolean): QueryCatego
   if (CHANGE_SOURCES.test(unnamed)) return 'changes';
   if (COMMUNITY_SOURCES.test(unnamed)) return CHANGE_WORDS.test(unnamed) ? 'changes' : 'community';
 
+  if (HISTORY_WORDS.test(unnamed)) return 'changes';
   if (namesCode || LOOSE_CODE_LOOKUP.test(q)) return 'code';
 
   if (DOC_WORDS.test(q)) return 'documentation';
@@ -62,12 +70,16 @@ function categorize(q: string, unnamed: string, namesCode: boolean): QueryCatego
 export function classifyQuery(query: string, repo?: string): Route {
   const { paths, members, symbols } = extractCodeTargets(query, repo);
   const names = [
-    ...paths,
+    ...paths.filter((p) => !CAPITALISED_NAME.test(p) || FILE_CONTEXT.test(query.slice(0, query.indexOf(p)))),
     ...members,
     ...symbols.filter((s) => !AMBIGUOUS_SYMBOL.test(s) || THREE_PART_NAME.test(s) || query.includes(`\`${s}`)),
   ];
   const text = stripNoise(query, repo);
   const unnamed = names.reduce((rest, name) => rest.split(name).join(' '), text);
-  const category = categorize(text.toLowerCase(), unnamed.toLowerCase(), names.length > 0);
+  const category = categorize(
+    text.toLowerCase(),
+    unnamed.toLowerCase().replace(SOURCE_AS_ADJECTIVE, ''),
+    names.length > 0,
+  );
   return { category, typeFilter: ROUTES[category] && [...ROUTES[category]] };
 }

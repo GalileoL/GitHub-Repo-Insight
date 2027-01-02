@@ -114,17 +114,17 @@ export function buildDiagnosticSnapshots(
   };
 
   const before: RetrievalSnapshot = {
-    topScore: beforeScores[0] ?? 0,
+    topScore: Math.max(0, ...beforeScores),
     avgScore: avg(beforeScores),
     chunkIds: beforeIds,
-    coverageRatio: coverage(beforeScores, beforeScores[0] ?? 0),
+    coverageRatio: coverage(beforeScores, Math.max(0, ...beforeScores)),
   };
 
   const after: RetrievalComparison = {
-    topScore: afterScores[0] ?? 0,
+    topScore: Math.max(0, ...afterScores),
     avgScore: avg(afterScores),
     chunkIds: afterIds,
-    coverageRatio: coverage(afterScores, afterScores[0] ?? 0),
+    coverageRatio: coverage(afterScores, Math.max(0, ...afterScores)),
     newChunkIds: afterIds.filter((id) => !beforeSet.has(id)),
     droppedChunkIds: beforeIds.filter((id) => !afterSet.has(id)),
     overlapRatio: union.size > 0 ? intersection.size / union.size : 1,

@@ -55,6 +55,27 @@ describe('rerank with code summaries', () => {
     expect(results).toHaveLength(8);
   });
 
+  it('reads the most similar summary among the first three when only words match', () => {
+    const results = rerank(
+      [...prs, code('src/net/dispatch.ts', 0.03),
+        ...['a', 'b', 'c', 'd'].map((n, i) => code(`src/server/${n}.ts`, 0.02 - i * 0.001))],
+      'Which file decides how requests are routed on the server?',
+      8,
+    );
+
+    expect(ids(results).indexOf('src/net/dispatch.ts')).toBeLessThan(3);
+  });
+
+  it('finds a capitalised file name', () => {
+    const [top] = rerank(
+      [code('src/Header.js', 0.02), code('src/App.js', 0.008)],
+      'Show me the code in App.js',
+      8,
+    );
+
+    expect(top.chunk.metadata.filePath).toBe('src/App.js');
+  });
+
   it('ignores the repository name although chunks carry the index key', () => {
     const inRepo = (path: string, score: number) => chunk(path, 'code_summary', score, {
       repo: 'public:1',
@@ -62,14 +83,13 @@ describe('rerank with code summaries', () => {
       githubUrl: `https://github.com/expressjs/express/blob/HEAD/${path}`,
     });
 
-    const [top] = rerank(
-      [inRepo('lib/express.js', 0.016), inRepo('lib/query.js', 0.008)],
+    const results = rerank(
+      [inRepo('lib/view.js', 0.03), inRepo('lib/express.js', 0.016), inRepo('lib/query.js', 0.008)],
       'Which file in express parses the query?',
       8,
     );
 
-    expect(top.chunk.metadata.filePath).toBe('lib/query.js');
-    expect(top.score).toBeGreaterThan(0);
+    expect(ids(results)).toEqual(['lib/view.js', 'lib/query.js']);
   });
 
   it('puts the asked symbol first so the code window is cut around it', () => {

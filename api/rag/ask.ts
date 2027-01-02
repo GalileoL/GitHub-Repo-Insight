@@ -303,7 +303,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ? buildDiagnosticSnapshots(firstPass, chunks, 8)
         : {
             before: {
-              topScore: firstPass[0]?.score ?? 0,
+              topScore: Math.max(0, ...firstPass.map((c) => c.score)),
               avgScore:
                 firstPass.length > 0
                   ? firstPass.reduce((sum, c) => sum + (c.score ?? 0), 0) / firstPass.length
