@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { authenticateRequest } from '../../lib/rag/auth/index.js';
+import { sendUnauthenticated } from '../../lib/rag/auth/token-unavailable.js';
 import {
   getEvalFields,
   writeEvalFeedback,
@@ -16,7 +17,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const auth = await authenticateRequest(req, res);
   if (!auth.authenticated) {
-    return res.status(401).json({ error: auth.error });
+    return sendUnauthenticated(res, auth);
   }
 
   const { requestId, thumbsUp, thumbsDown, userRetried } = req.body ?? {};

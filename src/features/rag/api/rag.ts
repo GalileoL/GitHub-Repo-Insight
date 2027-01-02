@@ -1,3 +1,4 @@
+import { fetchWithTokenRetry } from '../../../api/session-token';
 import type { AskResponse, IngestResponse, StatusResponse, Source } from '../types';
 
 // ============================================================================
@@ -146,7 +147,7 @@ export class ClientMetricsRecorder {
 }
 
 export async function fetchIngestStatus(repo: string): Promise<StatusResponse> {
-  const res = await fetch(`/api/rag/status?repo=${encodeURIComponent(repo)}`);
+  const res = await fetchWithTokenRetry(`/api/rag/status?repo=${encodeURIComponent(repo)}`);
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     throw new Error(data.error ?? 'Failed to check index status');
@@ -155,7 +156,7 @@ export async function fetchIngestStatus(repo: string): Promise<StatusResponse> {
 }
 
 export async function ingestRepo(repo: string): Promise<IngestResponse> {
-  const res = await fetch('/api/rag/ingest', {
+  const res = await fetchWithTokenRetry('/api/rag/ingest', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ repo }),
@@ -168,7 +169,7 @@ export async function ingestRepo(repo: string): Promise<IngestResponse> {
 }
 
 export async function askRepo(repo: string, question: string): Promise<AskResponse> {
-  const res = await fetch('/api/rag/ask', {
+  const res = await fetchWithTokenRetry('/api/rag/ask', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ repo, question }),
@@ -184,7 +185,7 @@ export async function submitEvalFeedback(
   requestId: string,
   feedback: Record<string, unknown>,
 ): Promise<void> {
-  const res = await fetch('/api/rag/feedback', {
+  const res = await fetchWithTokenRetry('/api/rag/feedback', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ requestId, ...feedback }),
@@ -234,7 +235,7 @@ export async function askRepoStream(
       ? { requestId, lastSeq }
       : { repo, question, stream: true };
 
-    const res = await fetch(endpoint, {
+    const res = await fetchWithTokenRetry(endpoint, {
       method: 'POST',
       headers,
       body: JSON.stringify(body),

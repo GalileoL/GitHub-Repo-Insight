@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { fetchWithTokenRetry } from '../../../api/session-token';
+import { SignInAgain } from '../../../components/common/SignInAgain';
 import { useAskRepo } from '../hooks/useAskRepo';
 import { useIngestStatus, useIngestRepo } from '../hooks/useIngestStatus';
 import { useAuthStore } from '../../../store/auth';
@@ -58,7 +60,7 @@ function AskRepoPanelContent({ owner, repo }: AskRepoPanelProps) {
     setShareError(null);
     setIsSharing(true);
     try {
-      const res = await fetch('/api/rag/share', {
+      const res = await fetchWithTokenRetry('/api/rag/share', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -128,6 +130,7 @@ function AskRepoPanelContent({ owner, repo }: AskRepoPanelProps) {
           <button onClick={() => status.refetch()} className="btn btn-secondary">
             Try again
           </button>
+          <div><SignInAgain message={status.error?.message ?? ''} /></div>
         </Notice>
       </div>
     );
@@ -163,7 +166,12 @@ function AskRepoPanelContent({ owner, repo }: AskRepoPanelProps) {
           <button onClick={() => ingest.mutate()} disabled={isIngesting} className="btn btn-primary">
             {isIngesting ? 'Indexing' : 'Index repository'}
           </button>
-          {ingest.isError && <p className="mt-3 text-sm text-danger" role="alert">{ingest.error.message}</p>}
+          {ingest.isError && (
+            <>
+              <p className="mt-3 text-sm text-danger" role="alert">{ingest.error.message}</p>
+              <SignInAgain message={ingest.error.message} />
+            </>
+          )}
           {ingest.isSuccess && (
             <p className="mt-3 text-sm text-accent" role="status">
               Indexed {ingest.data.chunksIndexed.toLocaleString('en-US')} chunks
@@ -297,9 +305,10 @@ function Notice({ title, body, children }: { title: string; body: string; childr
 
 function ErrorNote({ message }: { message: string }) {
   return (
-    <p className="rounded-lg border border-danger/40 px-4 py-3 text-sm leading-5 break-words text-danger" role="alert">
-      {message}
-    </p>
+    <div className="rounded-lg border border-danger/40 px-4 py-3 text-sm leading-5 break-words text-danger" role="alert">
+      <p>{message}</p>
+      <SignInAgain message={message} />
+    </div>
   );
 }
 
