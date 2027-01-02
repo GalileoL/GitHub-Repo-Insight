@@ -3,6 +3,7 @@ import { authenticateRequest } from '../../lib/rag/auth/index.js';
 import { sendUnauthenticated } from '../../lib/rag/auth/token-unavailable.js';
 import { setShareEntry, writeEvalFeedback } from '../../lib/rag/storage/index.js';
 import type { ChunkType, Source } from '../../lib/rag/types.js';
+import { isRedisConfigured } from '../../lib/upstash.js';
 import {
   compileAllowedOriginPatterns,
   isAllowedHttpUrlWithCompiledPatterns,
@@ -55,7 +56,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
+  if (!isRedisConfigured()) {
     return res.status(503).json({ error: 'Share links are unavailable because Redis is not configured.' });
   }
 

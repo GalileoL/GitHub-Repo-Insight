@@ -14,6 +14,7 @@ Keep it up to date when architecture, APIs, or conventions change.
 ## 2) Top-Level Structure
 - `src/`: frontend app (pages, components, hooks, stores, utils)
 - `api/`: Vercel serverless endpoints (`auth/[action]`, `rag/ask`, `rag/ingest`, `rag/resume`, `rag/share`, `rag/status`, `rag/feedback`)
+- `lib/upstash.ts`: creates the Redis and Vector clients (preview data isolation)
 - `lib/rag/`: shared backend logic (auth, retrieval, llm, storage, chunking, github fetchers)
 - `docs/plans/`: architecture and hardening notes
 - `README.md`: user-facing docs
@@ -266,6 +267,14 @@ Single JSON log line per request with: mode, reasonCodes, rewriteScore, riskScor
 - **Body summary**: `stripMarkdown()` (module-scope) uses context-aware replacements (capturing groups for bold/italic, line-anchored `^` for headings/lists/blockquotes) — avoids corrupting `C#`, `bug-fix`, version strings. `truncateCodePoints(str, 160)` (early-exit iterator) replaces `[...str].slice()` for emoji-safe, allocation-efficient truncation → `line-clamp-2`
 - **Data flow**: `GitHubRelease.body` → `transformReleases` (`body: release.body`) → `ReleaseTimelineData.body: string | null` (non-optional) → component
 - `SourceList` also uses `@tanstack/react-virtual`, measuring each row the same way (92px is only the estimate)
+
+## Preview Data Isolation
+
+- Preview deployments share production's Upstash credentials (no separate databases on the free plan), so data is separated in `lib/upstash.ts`, the only place that creates Redis or Vector clients or reads their credentials (enforced by `test/unit/lib/upstash-clients.test.ts`).
+- `VERCEL_ENV=preview`: Vector uses namespace `preview`; every Redis key gets the `preview:` prefix (so each key below reads `preview:rag:...` / `preview:auth:...`). Production and local development: default namespace, no prefix.
+- The preview Redis client only has the commands listed in `REDIS_COMMANDS`; add a command there with its key positions. Lua scripts must reach keys through `KEYS[n]` only.
+- All preview deployments share one namespace and prefix. A preview starts empty (repos must be indexed there), counts daily limits on its own, and does not see production's session revocations.
+- Needs Vercel's system environment variables to be exposed to functions (`VERCEL_ENV`).
 
 ## Redis Usage Summary
 

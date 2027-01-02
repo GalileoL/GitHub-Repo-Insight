@@ -1,5 +1,5 @@
 import { getEvalIndex } from '../rag/storage/index.js';
-import { Redis } from '@upstash/redis';
+import { createRedis, isRedisConfigured, type AppRedis } from '../upstash.js';
 
 export interface DailyMetrics {
   date: string;
@@ -13,20 +13,16 @@ export interface DailyMetrics {
   answerUsedRetrievedCodeRatio: number;
 }
 
-let _redis: Redis | null = null;
+let _redis: AppRedis | null = null;
 
 /** Reset the Redis singleton — for testing only */
 export function _resetRedis(): void {
   _redis = null;
 }
 
-function getRedis(): Redis | null {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return null;
-  if (!_redis) {
-    _redis = new Redis({ url, token });
-  }
+function getRedis(): AppRedis | null {
+  if (!isRedisConfigured()) return null;
+  _redis ??= createRedis();
   return _redis;
 }
 
@@ -84,7 +80,7 @@ function isWithinDay(timestamp: number | undefined, dayStart: number, dayEnd: nu
 }
 
 async function fetchHashesBatch(
-  r: Redis,
+  r: AppRedis,
   requestIds: string[],
 ): Promise<EvalHash[]> {
   const results: EvalHash[] = [];

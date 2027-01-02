@@ -1,4 +1,3 @@
-import { Redis } from '@upstash/redis';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createHash } from 'node:crypto';
 import {
@@ -11,6 +10,7 @@ import {
 } from './cookies.js';
 import { parsePositiveSeconds, refreshOnce, type RefreshedTokens } from './refresh.js';
 import type { UnusableToken } from './token-unavailable.js';
+import { createRedis, type AppRedis } from '../../upstash.js';
 
 type AuthAuditEvent =
   | 'login'
@@ -60,7 +60,7 @@ const ADMIN_USERS = new Set(
     .filter((u) => u.length > 0),
 );
 
-let redis: Redis | null = null;
+let redis: AppRedis | null = null;
 
 /** Reset cached Redis client (for testing only). */
 export function _resetRedis(): void {
@@ -92,13 +92,8 @@ interface GitHubSessionPayload {
   issuedAt: number;
 }
 
-function getRedis(): Redis {
-  if (!redis) {
-    redis = new Redis({
-      url: process.env.UPSTASH_REDIS_REST_URL!,
-      token: process.env.UPSTASH_REDIS_REST_TOKEN!,
-    });
-  }
+function getRedis(): AppRedis {
+  redis ??= createRedis();
   return redis;
 }
 

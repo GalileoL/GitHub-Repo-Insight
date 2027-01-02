@@ -1,4 +1,4 @@
-import { Redis } from '@upstash/redis';
+import { createRedis, isRedisConfigured, type AppRedis } from '../upstash.js';
 import { sendOpsNotification } from './notifier.js';
 
 export type AlertType =
@@ -15,20 +15,16 @@ export interface AlertContext {
   streakCount?: number;
 }
 
-let _redis: Redis | null = null;
+let _redis: AppRedis | null = null;
 
 /** Reset the Redis singleton — for testing only */
 export function _resetRedis(): void {
   _redis = null;
 }
 
-function getRedis(): Redis | null {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return null;
-  if (!_redis) {
-    _redis = new Redis({ url, token });
-  }
+function getRedis(): AppRedis | null {
+  if (!isRedisConfigured()) return null;
+  _redis ??= createRedis();
   return _redis;
 }
 

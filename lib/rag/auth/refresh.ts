@@ -1,6 +1,6 @@
-import type { Redis } from '@upstash/redis';
 import { createHash } from 'node:crypto';
 import { createSignedPayload, randomUrlSafeString, verifySignedPayload } from './cookies.js';
+import type { AppRedis } from '../../upstash.js';
 
 /*
  * GitHub refresh tokens work once, and parallel requests all carry the same one.
@@ -98,13 +98,13 @@ async function requestRefresh(refreshToken: string): Promise<RefreshOutcome> {
   }
 }
 
-async function readResult(redis: Redis, resultKey: string): Promise<RefreshOutcome | null> {
+async function readResult(redis: AppRedis, resultKey: string): Promise<RefreshOutcome | null> {
   // Encrypted and signed like the session cookie.
   const tokens = verifySignedPayload<RefreshedTokens>((await redis.get<string>(resultKey)) ?? undefined);
   return tokens ? { kind: 'ok', tokens } : null;
 }
 
-async function waitForResult(redis: Redis, resultKey: string, lockKey: string): Promise<RefreshOutcome> {
+async function waitForResult(redis: AppRedis, resultKey: string, lockKey: string): Promise<RefreshOutcome> {
   const deadline = Date.now() + WAIT_TIMEOUT_MS;
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, WAIT_STEP_MS));
@@ -117,13 +117,13 @@ async function waitForResult(redis: Redis, resultKey: string, lockKey: string): 
   return { kind: 'unavailable' };
 }
 
-async function publish(redis: Redis, resultKey: string, outcome: RefreshOutcome): Promise<void> {
+async function publish(redis: AppRedis, resultKey: string, outcome: RefreshOutcome): Promise<void> {
   if (outcome.kind !== 'ok') return;
   await redis.set(resultKey, createSignedPayload({ ...outcome.tokens }), { ex: RESULT_TTL_SECONDS });
 }
 
 /** What a rejection by GitHub means once a lost race is taken into account. */
-async function judgeRejection(redis: Redis, resultKey: string, rejectedKey: string): Promise<RefreshOutcome> {
+async function judgeRejection(redis: AppRedis, resultKey: string, rejectedKey: string): Promise<RefreshOutcome> {
   const winner = await readResult(redis, resultKey);
   if (winner) return winner;
   await redis.set(rejectedKey, Date.now(), { nx: true, ex: REJECTION_TTL_SECONDS });
@@ -133,7 +133,7 @@ async function judgeRejection(redis: Redis, resultKey: string, rejectedKey: stri
     : { kind: 'unavailable' };
 }
 
-export async function refreshOnce(redis: Redis, refreshToken: string): Promise<RefreshOutcome> {
+export async function refreshOnce(redis: AppRedis, refreshToken: string): Promise<RefreshOutcome> {
   const id = createHash('sha256').update(refreshToken).digest('hex');
   const resultKey = `auth:refresh:result:${id}`;
   const lockKey = `auth:refresh:lock:${id}`;
