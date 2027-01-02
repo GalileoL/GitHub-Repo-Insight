@@ -15,6 +15,7 @@ import {
   releaseIngestLock,
 } from '../../lib/rag/storage/index.js';
 import { authenticateRequest, checkIngestRateLimit } from '../../lib/rag/auth/index.js';
+import { sendUnauthenticated } from '../../lib/rag/auth/token-unavailable.js';
 import { checkRepoAccess } from '../../lib/rag/auth/repo-access.js';
 import {
   incrementAlertStreak,
@@ -30,7 +31,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // --- Auth (require login) ---
   const auth = await authenticateRequest(req, res);
   if (!auth.authenticated) {
-    return res.status(401).json({ error: auth.error });
+    return sendUnauthenticated(res, auth);
   }
 
   if (!auth.token) {
