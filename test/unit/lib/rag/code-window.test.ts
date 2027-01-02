@@ -7,4 +7,10 @@ describe('extractCodeWindow', () => {
 
     expect(extractCodeWindow(content, ['compileETag'], 2500)).toContain('function compileETag');
   });
+
+  it('keeps a symbol that sits far along one long line', () => {
+    const content = `${'var a=1;'.repeat(600)}function compileETag() {}`;
+
+    expect(extractCodeWindow(content, ['compileETag'], 2500)).toContain('function compileETag');
+  });
 });

@@ -76,6 +76,16 @@ describe('rerank with code summaries', () => {
     expect(top.chunk.metadata.filePath).toBe('src/App.js');
   });
 
+  it('matches a root file that shares a product name', () => {
+    const [top] = rerank(
+      [code('index.js', 0.02), code('express.js', 0.008)],
+      'Where is express.js implemented?',
+      8,
+    );
+
+    expect(top.chunk.metadata.filePath).toBe('express.js');
+  });
+
   it('ignores the repository name although chunks carry the index key', () => {
     const inRepo = (path: string, score: number) => chunk(path, 'code_summary', score, {
       repo: 'public:1',

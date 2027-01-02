@@ -20,8 +20,8 @@ const IDENTIFIER_RES = [
   /\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b/g,
 ];
 
-/** Names of products that look like files or identifiers. */
-const PRODUCT_RE = /(?<![\w/.-])(?:next|node|vue|nuxt|express|react|nest|three|d3|chart|socket)\.(?:js|io)\b/gi;
+/** Products that share their name with a file. They are matched as files but not as words. */
+export const PRODUCT_RE = /(?<![\w/.-])(?:next|node|vue|nuxt|express|react|nest|three|d3|chart|socket)\.(?:js|io)\b/gi;
 const PRODUCT_WORDS = new Set([
   'javascript', 'typescript', 'github', 'gitlab', 'graphql', 'websocket', 'oauth', 'openai',
   'devops', 'postgresql', 'mongodb', 'ios', 'macos', 'grpc', 'iphone', 'ipad',
@@ -47,7 +47,7 @@ export function stripNoise(query: string, repo?: string): string {
     const name = escaped.split('/').pop()!;
     if (name.includes('.')) text = text.replace(new RegExp(`(?<![\\w/.-])${name}(?![\\w/-])`, 'gi'), ' ');
   }
-  return text.replace(PRODUCT_RE, ' ');
+  return text;
 }
 
 export function extractCodeTargets(query: string, repo?: string): CodeTargets {
@@ -86,7 +86,7 @@ function repoNameOf(chunk: Chunk): string | undefined {
 function parseQuestion(query: string, repo: string | undefined) {
   const targets = extractCodeTargets(query, repo);
   const words = new Set(
-    (stripNoise(query, repo).toLowerCase().match(/[a-z0-9]{3,}/g) ?? [])
+    (stripNoise(query, repo).replace(PRODUCT_RE, ' ').toLowerCase().match(/[a-z0-9]{3,}/g) ?? [])
       .filter((w) => !STOPWORDS.has(w))
       .map(singular),
   );

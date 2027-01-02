@@ -1,5 +1,5 @@
 import type { QueryCategory, ChunkType } from '../types.js';
-import { extractCodeTargets, stripNoise } from './code-match.js';
+import { extractCodeTargets, stripNoise, PRODUCT_RE } from './code-match.js';
 
 type Route = { category: QueryCategory; typeFilter: ChunkType[] | undefined };
 
@@ -41,6 +41,14 @@ const HISTORY_WORDS = /\b(?:changed|recently|history)\b/;
 /** `App.js` may be a file and `Alpine.js` a product; the words before it tell them apart. */
 const CAPITALISED_NAME = /^[A-Z][\w-]*\.(?:js|io)$/;
 const FILE_CONTEXT = /\b(?:in|inside|from|of|does|explain|open|file)\s+`?$/i;
+/** "in Node.js" is about the product, so a product name needs clearer wording. */
+const PRODUCT_FILE_CONTEXT = /\b(?:code (?:in|of)|file|open)\s+`?$/i;
+
+function isFile(path: string, query: string): boolean {
+  const before = query.slice(0, query.indexOf(path));
+  if (path.match(PRODUCT_RE)?.[0] === path) return PRODUCT_FILE_CONTEXT.test(before);
+  return !CAPITALISED_NAME.test(path) || FILE_CONTEXT.test(before);
+}
 
 /** A two-part capitalised word is as often a product ("PyTorch") as a class. */
 const AMBIGUOUS_SYMBOL = /^[A-Z][a-z0-9]*[A-Z][A-Za-z0-9]*$/;
@@ -70,7 +78,7 @@ function categorize(q: string, unnamed: string, namesCode: boolean): QueryCatego
 export function classifyQuery(query: string, repo?: string): Route {
   const { paths, members, symbols } = extractCodeTargets(query, repo);
   const names = [
-    ...paths.filter((p) => !CAPITALISED_NAME.test(p) || FILE_CONTEXT.test(query.slice(0, query.indexOf(p)))),
+    ...paths.filter((p) => isFile(p, query)),
     ...members,
     ...symbols.filter((s) => !AMBIGUOUS_SYMBOL.test(s) || THREE_PART_NAME.test(s) || query.includes(`\`${s}`)),
   ];
