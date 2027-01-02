@@ -149,6 +149,8 @@ describe('classifyQuery', () => {
     ['文档里怎么说缓存配置？', 'documentation'],
     ['这个项目是什么？', 'documentation'],
     ['支持 HTTP/2 吗？', 'general'],
+    ['这个功能在哪个版本实现的？', 'changes'],
+    ['流式响应是在哪一版实现的？', 'changes'],
     ['哪些类型的 issue 最多？', 'community'],
     ['哪个组件的 bug 最多？', 'community'],
     ['哪些模块的 issue 最多？', 'community'],

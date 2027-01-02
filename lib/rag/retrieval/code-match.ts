@@ -8,7 +8,9 @@ export interface CodeTargets {
   symbols: string[];
 }
 
-const PATH_RE = /(?:[\w@.-]+\/)*[\w@.-]+\.(?:tsx?|jsx?|[cm][jt]s|py|go|rs|java|kt)\b/g;
+/** One path segment, including framework forms such as `[slug]`, `[...all]` and `(shop)`. */
+const SEGMENT = String.raw`(?:\[{1,2}(?:\.\.\.)?[\w-]+\]{1,2}|\([\w.-]+\)|[\w@.-]+)`;
+const PATH_RE = new RegExp(String.raw`(?:${SEGMENT}/)*${SEGMENT}\.(?:tsx?|jsx?|[cm][jt]s|py|go|rs|java|kt)\b`, 'g');
 /** A conventional source root or a trailing slash, so "linux/mac/windows" is not a directory. */
 const DIRECTORY_RE = /\b(?:(?:src|lib|packages|apps?|api|pkg|internal|cmd|tests?)\/(?:[\w.-]+\/)*[\w-]+\/?|(?:[\w-]+\/){2,}(?![\w-]))/g;
 const MEMBER_RE = /\b[a-z_$][\w$]+\.[A-Za-z_$][\w$]+\b/g;

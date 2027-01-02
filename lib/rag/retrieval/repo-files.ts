@@ -20,7 +20,8 @@ const TREE_CACHE_MS = 5 * 60 * 1000;
 const TREE_FAILURE_CACHE_MS = 60 * 1000;
 const TREE_CACHE_ENTRIES = 4;
 const MAX_NAMED_FILES = 3;
-const MAX_DESCRIBED_FILES = 2;
+/** A path match is weaker evidence than retrieval, so it may displace only one file. */
+const MAX_DESCRIBED_FILES = 1;
 
 interface Tree {
   /** `indexable` is whether ingest would consider the file. */
@@ -50,8 +51,8 @@ async function requestTree(repo: string, indexKey: string, token: string): Promi
       truncated: boolean;
     };
     const files = body.tree
-      .filter((item) => item.type === 'blob' && item.size)
-      .map(({ path, size }) => ({ path, size: size!, indexable: shouldIndexFile(path, size) }));
+      .filter((item) => item.type === 'blob')
+      .map(({ path, size = 0 }) => ({ path, size, indexable: shouldIndexFile(path, size) }));
     return { files, indexableCount: files.filter((f) => f.indexable).length, truncated: body.truncated };
   } catch (err) {
     console.warn(JSON.stringify({
@@ -145,15 +146,21 @@ export async function addUnindexedFiles(args: {
   const scorer = createPathScorer(question, repo);
 
   const found: string[] = [];
+  const matchesPerName: string[][] = [];
+  const empty: string[] = [];
   const unresolved: string[] = [];
   const tooLarge: string[] = [];
   for (const name of missing) {
     const lower = name.toLowerCase();
     const matches = tree.files.filter((f) => matchesName(f.path.toLowerCase(), lower));
-    const readable = matches.filter((f) => f.size <= MAX_SOURCE_FILE_BYTES).sort(byLikelihood);
+    const readable = matches.filter((f) => f.size > 0 && f.size <= MAX_SOURCE_FILE_BYTES).sort(byLikelihood);
     if (matches.length === 0) unresolved.push(name);
-    else if (readable.length === 0) tooLarge.push(name);
-    found.push(...readable.slice(0, MAX_NAMED_FILES).map((f) => f.path));
+    else if (readable.length === 0) (matches.every((f) => f.size === 0) ? empty : tooLarge).push(name);
+    matchesPerName.push(readable.map((f) => f.path));
+  }
+  // The best match of every name before any name's second, so none is crowded out.
+  for (let rank = 0; rank < MAX_NAMED_FILES; rank++) {
+    found.push(...matchesPerName.flatMap((matches) => matches.slice(rank, rank + 1)));
   }
 
   // A repository that fits the index has nothing to look up by description.
@@ -201,6 +208,7 @@ export async function addUnindexedFiles(args: {
       `Only part of this repository's code is indexed (at most ${MAX_SOURCE_FILES} files). If what is asked about is not in the context, say it may be outside the indexed part; do not say it does not exist.`,
     );
   }
+  if (empty.length > 0) notes.push(`These files exist but are empty: ${empty.join(', ')}.`);
   if (tooLarge.length > 0) notes.push(`These files exist but are too large to read: ${tooLarge.join(', ')}.`);
   if (unresolved.length > 0 && !tree.truncated) {
     notes.push(`No file on the default branch matches: ${unresolved.join(', ')}.`);

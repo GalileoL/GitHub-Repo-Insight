@@ -43,6 +43,8 @@ const ZH_CODE_LOOKUP = [
   /(?:怎么|怎样|如何)实现的/,
 ];
 /** With one of these, a Chinese lookup is about code even if a source word appears too. */
+/** "在哪个版本实现的" asks for a release, not a place in the code. */
+const ZH_WHICH_VERSION = /哪(?:一)?个?版本|哪一?版/;
 const ZH_IMPLEMENTATION = /实现|定义|负责/;
 const ZH_NOT_CODE = /\bprs?\b|\bissues?\b|议题|(?:还没有?|尚未|未)实现/;
 /** "在哪里下载" asks for a place that is not in the code. */
@@ -79,6 +81,7 @@ const THREE_PART_NAME = /^(?:[A-Z][a-z0-9]+){3,}$/;
 function categorize(q: string, unnamed: string, namesCode: boolean): QueryCategory {
   const either = (en: RegExp, zh: RegExp, text: string) => en.test(text) || zh.test(text);
   if (CODE_LOOKUP.some((pattern) => pattern.test(q))) return 'code';
+  if (ZH_WHICH_VERSION.test(q)) return 'changes';
 
   const namesSource = [
     DOC_SOURCES, ZH_DOC_SOURCES, CHANGE_SOURCES, ZH_CHANGE_SOURCES,

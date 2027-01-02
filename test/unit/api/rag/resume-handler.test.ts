@@ -302,6 +302,63 @@ describe('api/rag/resume handler integration', () => {
     }));
   });
 
+  it('does not count a coverage note as code context', async () => {
+    mocks.getStreamSession.mockResolvedValue({
+      requestId: 'req_123',
+      login: 'alice',
+      repo: 'owner/repo',
+      indexKey: 'owner/repo',
+      question: 'Where is retryHandler defined?',
+      lastSeq: 1,
+      partialAnswer: 'partial ',
+    });
+    mocks.countRepoChunks.mockResolvedValue(5);
+    mocks.classifyQuery.mockReturnValue({ category: 'code', typeFilter: ['code_summary'] });
+    mocks.hybridSearch.mockResolvedValue([
+      {
+        chunk: {
+          id: 'owner/repo:code:src/retry.ts',
+          content: 'summary',
+          metadata: {
+            repo: 'owner/repo',
+            type: 'code_summary',
+            title: 'src/retry.ts',
+            githubUrl: 'https://github.com/owner/repo/blob/main/src/retry.ts',
+          },
+        },
+        score: 1,
+      },
+    ]);
+
+    const req = createMockReq({ requestId: 'req_123', lastSeq: 1 });
+    const res = createMockRes();
+
+    mocks.addUnindexedFiles.mockImplementationOnce(async ({ chunks }) => ({ chunks, coverageNote: '[Index coverage] partial\n\n' }));
+    mocks.codeFetchStage.mockResolvedValueOnce({ codeContext: '', fetchedFiles: [], failedFiles: [], usedSummaryOnlyFallback: true });
+    await handler(req as never, res as never);
+
+    expect(res.statusCode).toBe(200);
+    expect(mocks.classifyQuery).toHaveBeenCalledWith('Where is retryHandler defined?', 'owner/repo');
+    expect(mocks.hybridSearch).toHaveBeenCalledWith(
+      'Where is retryHandler defined?',
+      'owner/repo',
+      8,
+      ['code_summary'],
+      'code',
+    );
+    expect(mocks.generateAnswerStream).toHaveBeenCalledTimes(1);
+    expect(mocks.generateAnswerStreamFromContext).not.toHaveBeenCalled();
+    expect(mocks.codeFetchStage).toHaveBeenCalledTimes(1);
+    expect(mocks.setStreamSessionSnapshot).toHaveBeenCalledWith(expect.objectContaining({
+      requestId: 'req_123',
+      contextText: 'rebuilt context',
+      contextPrefix: '[Index coverage] partial\n\n',
+    }));
+    expect(mocks.writeEvalEventBatch).toHaveBeenCalledWith('req_123', expect.objectContaining({
+      answer: expect.objectContaining({ usedRetrievedCode: false, hasCodeContext: false }),
+    }));
+  });
+
   it('returns 404 when the requested stream session is missing', async () => {
     mocks.getStreamSession.mockResolvedValue(null);
 

@@ -28,6 +28,16 @@ const TREE = [
   'test/unit/image-optimizer/image-optimizer.test.ts',
   'packages/next/src/server/huge-image-optimizer.ts',
   'README.md',
+  'app/blog/[slug]/page.tsx',
+  'app/(shop)/cart/page.tsx',
+  'app/page.tsx',
+  'app/a/page.tsx',
+  'app/b/page.tsx',
+  'app/a/route.ts',
+  'app/b/route.ts',
+  'app/c/route.ts',
+  'app/d/route.ts',
+  'pkg/__init__.py',
 ];
 const SOURCE = `${"import x from 'y';\n".repeat(300)}export async function imageOptimizer() { return 'optimized'; }\n`;
 
@@ -40,7 +50,7 @@ function stubGitHub(options: { tree?: boolean; files?: string[] } = {}) {
       if (options.tree === false) return new Response('', { status: 403 });
       return Response.json({
         truncated: false,
-        tree: (options.files ?? TREE).map((path) => ({ path, type: 'blob', size: path.includes('huge') ? 900_000 : 40_000 })),
+        tree: (options.files ?? TREE).map((path) => ({ path, type: 'blob', size: path.includes('huge') ? 900_000 : path.endsWith('__init__.py') ? 0 : 40_000 })),
       });
     }
     return new Response(SOURCE);
@@ -102,6 +112,33 @@ describe('files outside the index', () => {
     expect(paths(chunks)).toEqual(paths(INDEXED));
     expect(coverageNote).toContain('No file on the default branch');
     expect(requests.map((r) => r.url)).toEqual([expect.stringContaining('/git/trees/HEAD')]);
+  });
+
+  it('keeps every named file when one name matches many', async () => {
+    const { chunks } = await resolve('How do route.ts and image-optimizer.ts work together?');
+
+    expect(paths(chunks).slice(0, 2)).toEqual(['app/a/route.ts', TARGET]);
+  });
+
+  it.each(['app/blog/[slug]/page.tsx', 'app/(shop)/cart/page.tsx'])('resolves %s exactly', async (path) => {
+    const { chunks } = await resolve(`Show me the code in ${path} (the page)`);
+
+    expect(paths(chunks)[0]).toBe(path);
+    expect(paths(chunks)).toHaveLength(INDEXED.length + 1);
+  });
+
+  it('says a file is empty rather than missing', async () => {
+    const { coverageNote } = await resolve('Show me the code in pkg/__init__.py');
+
+    expect(coverageNote).toContain('are empty: pkg/__init__.py');
+    expect(coverageNote).not.toContain('No file');
+  });
+
+  it('adds only one file for a description, leaving retrieved files their place', async () => {
+    const { chunks } = await resolve('Which file implements the image optimizer?');
+
+    expect(chunks).toHaveLength(INDEXED.length + 1);
+    expect(paths(chunks)[2]).toBe(INDEXED[1].chunk.metadata.filePath);
   });
 
   it('says a file is too large rather than missing', async () => {
