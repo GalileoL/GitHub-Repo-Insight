@@ -1,4 +1,4 @@
-import type { ChunkType, QueryCategory, ScoredChunk } from '../types.js';
+import type { Chunk, ChunkType, QueryCategory, ScoredChunk } from '../types.js';
 
 /**
  * Releases and issues are few and easily crowded out by long PRs and commit batches, and
@@ -31,6 +31,8 @@ const EXACT_VERSION = /\bv?(\d+\.\d+(?:\.\d+)?(?:-[a-z]+(?:\.\d+)?)?)/i;
 const MAJOR_LINE = /\bv(\d+)\b(?!\.\d)|\b(\d+)\.x\b/i;
 const PRERELEASE = /\b(?:pre-?releases?|release candidates?|previews?|alphas?|betas?|canary|canaries|nightly|nightlies|rcs?)\b|预发布|预览版|测试版|候选版|内测|公测/i;
 const FULL_VERSION = /\bv?\d+\.\d+\.\d+/;
+/** "15.5", "v15" or "15.x": the release line a question names. */
+const ASKED_LINE = /\bv?(\d+)\.(\d+)(?!\.?\d)|\bv(\d+)\b(?!\.\d)|\b(\d+)\.x\b/i;
 /** A question about PRs or commits is answered by them, whatever else it mentions. */
 // 提交 also means "submitted": "最近提交的 issue" asks for issues.
 const OTHER_SOURCE = /\bprs?\b|\bpull requests?\b|\bcommits?\b|提交(?!的?\s*(?:issue|问题|议题|bug))|合并请求|拉取请求/i;
@@ -66,34 +68,41 @@ export function releaseNote(question: string, chunks: ScoredChunk[]): string {
   const aboutVersions = [RELEASE, VERSION, RELEASED].some((pattern) => pattern.test(question));
   if (!aboutVersions || PRERELEASE.test(question) || FULL_VERSION.test(question)) return '';
 
-  const releases = chunks.map((sc) => sc.chunk.metadata).filter((m) => m.type === 'release');
-  let stable = releases.filter((m) => !m.tags?.includes('prerelease'));
+  const releases = chunks.map((sc) => sc.chunk).filter((c) => c.metadata.type === 'release');
+  let stable = releases.filter((c) => !c.metadata.tags?.includes('prerelease'));
   if (releases.length === stable.length) return '';
 
-  const line = MAJOR_LINE.exec(question);
-  const major = line?.[1] ?? line?.[2];
-  if (major) stable = stable.filter((m) => versionOf(m.releaseName)?.[0] === Number(major));
+  const line = ASKED_LINE.exec(question)?.slice(1).filter(Boolean).map(Number);
+  if (line) stable = stable.filter((c) => line.every((part, i) => versionOf(c)?.[i] === part));
 
   const newest = highestRelease(stable);
   const advice = newest
-    ? `Of the releases in this context, ${newest.releaseName} is the newest stable one. Treat it as the latest version and describe pre-releases (canary, beta, release candidate) as previews.`
+    ? `Of the releases in this context, ${newest.metadata.releaseName} is the newest stable one. Treat it as the latest version and describe pre-releases (canary, beta, release candidate) as previews.`
     : 'No stable release asked about is in this context, only pre-releases (canary, beta or release candidate). Say clearly that these are previews, not stable releases, and that a stable release may exist but not be indexed.';
   return `[Release status] ${advice}\n\n`;
 }
 
-/** [major, minor, patch] of names such as "v16.5.3". */
-function versionOf(name: string | undefined): number[] | undefined {
-  return /^v?(\d+)\.(\d+)\.(\d+)$/.exec(name ?? '')?.slice(1).map(Number);
+/** A release chunk's ID ends in its tag; the name is a free-form title. */
+export function releaseTag({ id }: Chunk): string {
+  return id.slice(id.indexOf(':release:') + ':release:'.length);
 }
 
-/** By version number, so a backport published later does not count as the latest. */
-function highestRelease<T extends { releaseName?: string; createdAt?: string }>(releases: T[]): T | undefined {
-  const byVersion = (a: T, b: T) => {
-    const [x, y] = [versionOf(a.releaseName), versionOf(b.releaseName)];
-    if (!x || !y) return byNewest(a, b);
+/** [major, minor, patch] of tags such as "v16.5.3". */
+function versionOf(chunk: Chunk): number[] | undefined {
+  return /^v?(\d+)\.(\d+)\.(\d+)$/.exec(releaseTag(chunk))?.slice(1).map(Number);
+}
+
+/**
+ * By version number, so a backport published later does not count as the latest. Dates
+ * decide only when no tag is a plain version.
+ */
+function highestRelease(releases: Chunk[]): Chunk | undefined {
+  const versioned = releases.filter((c) => versionOf(c));
+  if (versioned.length === 0) return [...releases].sort((a, b) => byNewest(a.metadata, b.metadata))[0];
+  return versioned.sort((a, b) => {
+    const [x, y] = [versionOf(a)!, versionOf(b)!];
     return y[0] - x[0] || y[1] - x[1] || y[2] - x[2];
-  };
-  return [...releases].sort(byVersion)[0];
+  })[0];
 }
 
 /** Newest first; undated chunks last. */

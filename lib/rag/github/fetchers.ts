@@ -947,25 +947,27 @@ const STABLE_RELEASES_KEPT = 3;
 /**
  * A repository that publishes canaries often has no stable release among its newest 20, so
  * "the latest version" could only name a preview. Bring in the newest stable ones, in
- * place of the oldest pre-releases. Costs two requests, and none for a repository with no
- * pre-releases or enough stable releases already. The count of releases cannot tell
- * whether there are more, since drafts have been dropped from it.
+ * place of the oldest pre-releases. Costs no request for a repository with no pre-releases,
+ * one with enough stable releases already, and two otherwise. The count of releases cannot
+ * tell whether there are more, since drafts have been dropped from it.
  */
 async function includeStableReleases(repo: string, releases: RawRelease[], token?: string): Promise<RawRelease[]> {
   const stableCount = releases.filter((release) => !release.prerelease).length;
-  if (stableCount >= STABLE_RELEASES_KEPT || stableCount === releases.length) return releases;
+  if (stableCount === releases.length) return releases;
 
   // Errors propagate: indexing without them would delete the stable chunks already stored.
   const [latest, page] = await Promise.all([
-    // The release GitHub marks as latest. Dates alone would favour later backports.
+    // The release GitHub marks as latest. Even several stable releases may all be backports.
     ghFetch<RawRelease>(`/repos/${repo}/releases/latest`, token).catch((err: unknown) => {
       if (err instanceof Error && err.message.startsWith('GitHub API error 404')) return null;
       throw err;
     }),
-    ghFetch<(Omit<RawRelease, 'published_at'> & { published_at: string | null })[]>(
-      `/repos/${repo}/releases?per_page=100`,
-      token,
-    ),
+    stableCount < STABLE_RELEASES_KEPT
+      ? ghFetch<(Omit<RawRelease, 'published_at'> & { published_at: string | null })[]>(
+        `/repos/${repo}/releases?per_page=100`,
+        token,
+      )
+      : Promise.resolve([]),
   ]);
   const newestByDate = page
     .filter((release): release is RawRelease => release.published_at !== null && !release.prerelease)

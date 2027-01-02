@@ -67,4 +67,33 @@ describe('releaseNote', () => {
   it('names the newest of the asked release line', () => {
     expect(note('What is the latest v15 release?', BACKPORTS)).toContain('v15.5.9 is the newest');
   });
+
+  it.each(['What is the latest 15.5 release?', 'What is the latest v15.5 release?', '最新的 15.5 版本是什么？'])(
+    'names the newest of an asked minor line: "%s"',
+    (question) => {
+      expect(note(question, BACKPORTS)).toContain('v15.5.9 is the newest');
+    },
+  );
+
+  it.each([
+    ['What is the latest version?', '19.3.1'],
+    ['What is the latest v19 release?', '19.3.1'],
+    ['What is the latest 19.2 release?', '19.2.9'],
+  ])('reads versions from tags, not titles: "%s"', (question, version) => {
+    const titled = chunks(['v20.0.0-canary.1', '2026-12-30'], ['v19.2.9', '2026-12-01'], ['v19.3.1', '2026-10-14'])
+      .map(({ chunk, score }) => ({
+        score,
+        chunk: { ...chunk, metadata: { ...chunk.metadata, releaseName: `${chunk.metadata.releaseName?.slice(1)} (2026)` } },
+      }));
+
+    expect(note(question, titled)).toContain(`${version} (2026) is the newest`);
+  });
+
+  it('uses the tag as the name of an untitled release', () => {
+    const [untitled] = chunkReleases('public:1', [
+      { tag_name: 'v1.0.0', name: '', body: '', html_url: '', published_at: '2026-01-01T00:00:00Z', prerelease: false },
+    ]);
+
+    expect(untitled.metadata.releaseName).toBe('v1.0.0');
+  });
 });

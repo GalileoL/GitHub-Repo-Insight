@@ -1,6 +1,6 @@
 import type { QueryCategory, ScoredChunk } from '../types.js';
 import { createCodeMatcher, type CodeTargets } from './code-match.js';
-import { askedSources, byNewest, type AskedSources } from './source-intent.js';
+import { askedSources, byNewest, releaseTag, type AskedSources } from './source-intent.js';
 
 const MAX_CODE_SLOTS = 5;
 /** Summaries kept on similarity alone when the question names none by path, symbol or word. */
@@ -101,7 +101,7 @@ function inAskedLine(releases: ScoredChunk[], { major, prereleases }: AskedSourc
     return kept.length > 0 ? kept : [...list];
   };
   const line = major
-    ? keepAny(releases, (sc) => new RegExp(`^v?${major}\\.`, 'i').test(sc.chunk.metadata.releaseName ?? ''))
+    ? keepAny(releases, (sc) => new RegExp(`^v?${major}\\.`, 'i').test(releaseTag(sc.chunk)))
     : releases;
   return keepAny(line, (sc) => prereleases || !sc.chunk.metadata.tags?.includes('prerelease'));
 }

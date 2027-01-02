@@ -549,7 +549,6 @@ describe('fetchRepoData stable releases', () => {
   });
 
   it.each([
-    ['enough stable releases', Array.from({ length: 20 }, (_, i) => release(i < 3 ? `v1.${i}.0` : `v2.0.0-canary.${i}`, 100 - i))],
     ['no pre-releases', [release('v1.1.0', 2), release('v1.0.0', 1)]],
     ['no releases', []],
   ])('makes no extra request with %s', async (_case, newest) => {
@@ -593,5 +592,24 @@ describe('fetchRepoData stable releases', () => {
 
     expect(kept).toHaveLength(20);
     expect(kept.at(-1)).toBe('v1.0.0');
+  });
+
+  it('asks only for the latest release when there are enough stable ones', async () => {
+    const newest = [...canaries.slice(0, 17), ...[3, 2, 1].map((n) => release(`v1.0.${n}`, 100 + n))];
+    const calls = stubGitHub(newest);
+
+    expect(await tags()).toEqual(newest.map((r) => r.tag_name));
+    expect(calls).toEqual(['/releases/latest']);
+  });
+
+  it('indexes the latest release even when several backports are newer', async () => {
+    const newest = [...canaries.slice(0, 17), ...[3, 2, 1].map((n) => release(`v1.0.${n}`, 200 + n))];
+    stubGitHub(newest, [release('v2.5.0', 100), ...newest]);
+
+    const kept = await tags();
+
+    expect(kept).toHaveLength(20);
+    expect(kept).toContain('v2.5.0');
+    expect(kept).not.toContain(canaries[16].tag_name);
   });
 });
