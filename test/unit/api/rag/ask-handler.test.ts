@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScoredChunk } from '../../../../lib/rag/types.js';
 
 const mocks = vi.hoisted(() => ({
+  addUnindexedFiles: vi.fn(async ({ chunks }: { chunks: unknown[] }) => ({ chunks, coverageNote: '' })),
   authenticateRequest: vi.fn(),
   checkRepoAccess: vi.fn(),
   checkRateLimit: vi.fn(),
@@ -76,6 +77,10 @@ vi.mock('../../../../lib/rag/storage/index.js', () => ({
 
 vi.mock('../../../../lib/rag/retrieval/router.js', () => ({
   classifyQuery: mocks.classifyQuery,
+}));
+
+vi.mock('../../../../lib/rag/retrieval/repo-files.js', () => ({
+  addUnindexedFiles: mocks.addUnindexedFiles,
 }));
 
 vi.mock('../../../../lib/rag/retrieval/hybrid.js', () => ({
@@ -345,6 +350,22 @@ describe('api/rag/ask handler integration', () => {
     expect(mocks.incrementAlertStreak).toHaveBeenCalledWith('timeout_streak', 'owner/repo');
     expect(mocks.incrementAlertStreak).toHaveBeenCalledWith('code_fetch_failure_streak', 'owner/repo');
     expect(mocks.checkAndFireStreakAlert).toHaveBeenCalledTimes(2);
+  });
+
+  it('tells the model when only part of the code is indexed', async () => {
+    mocks.hybridSearch.mockResolvedValue([makeCodeChunk('src/a.ts', 3)]);
+    mocks.fetchFileContentDetailed.mockResolvedValue({ ok: false, reason: 'not_found' });
+    mocks.addUnindexedFiles.mockImplementationOnce(async ({ chunks }) => ({ chunks, coverageNote: '[Index coverage] partial\n\n' }));
+
+    await handler(
+      createMockReq({ repo: 'owner/repo', question: 'Show me the retry implementation' }) as never,
+      createMockRes() as never,
+    );
+
+    expect(mocks.generateAnswer.mock.calls[0][3]).toBe('[Index coverage] partial\n\n');
+    expect(mocks.writeEvalEventBatch.mock.calls[0][1]).toMatchObject({
+      answer: expect.objectContaining({ hasCodeContext: false }),
+    });
   });
 
   it('short-circuits pure analytics queries without touching retrieval', async () => {

@@ -64,12 +64,16 @@ const CODE_QUESTIONS: Array<[string, string, string]> = [
   [EXPRESS, 'Where is the function compileETag implemented?', 'lib/utils.js'],
   [EXPRESS, 'Show me the code of createApplication in lib/express.js', 'lib/express.js'],
   [NEXT, 'Which file implements the image optimizer?', 'packages/next/src/server/image-optimizer.ts'],
+  [EXPRESS, 'compileETag 函数在哪里实现？', 'lib/utils.js'],
+  [EXPRESS, 'res.send 是怎么实现的？在哪个文件？', 'lib/response.js'],
+  [EXPRESS, '给我看 lib/express.js 里 createApplication 的源码', 'lib/express.js'],
 ];
 
 /** [repo, question, type that must be in the sources] */
 const OTHER_QUESTIONS: Array<[string, string, string]> = [
   [EXPRESS, 'What pull requests changed ETag handling?', 'pr'],
   [EXPRESS, 'How do I install express? Is there documentation?', 'readme'],
+  [EXPRESS, '哪些 PR 修改了 ETag 处理？', 'pr'],
 ];
 
 /**

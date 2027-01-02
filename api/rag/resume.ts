@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { classifyQuery } from '../../lib/rag/retrieval/router.js';
+import { addUnindexedFiles } from '../../lib/rag/retrieval/repo-files.js';
 import { hybridSearch } from '../../lib/rag/retrieval/hybrid.js';
 import {
   generateAnswerStream,
@@ -28,6 +29,9 @@ import {
   updateCodeFetchAlerts,
 } from '../../lib/rag/code-fetch.js';
 import type { CodeFetchResult } from '../../lib/rag/code-fetch.js';
+
+/** The stored prefix may hold only notes or analytics, so look for the source itself. */
+const hasLiveSource = (prefix?: string) => Boolean(prefix?.includes('[Live source code'));
 
 function buildResumeEvalEvents(args: {
   repo: string;
@@ -167,10 +171,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       if (category === 'code') {
+        const resolved = await addUnindexedFiles({ question, chunks, repo, indexKey, token });
+        chunks = resolved.chunks;
+        contextPrefix = resolved.coverageNote || undefined;
         try {
           codeFetchResult = await codeFetchStage(chunks, repo, token);
           if (codeFetchResult.codeContext) {
-            contextPrefix = codeFetchResult.codeContext;
+            contextPrefix = resolved.coverageNote + codeFetchResult.codeContext;
           }
           await updateCodeFetchAlerts(repo, codeFetchResult);
         } catch {
@@ -316,8 +323,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               login: auth.login!,
               answerLength: answerSoFar.length,
               sourceCount: sources.length,
-              usedRetrievedCode: Boolean(contextPrefix),
-              hasCodeContext: Boolean(contextPrefix),
+              usedRetrievedCode: hasLiveSource(contextPrefix),
+              hasCodeContext: hasLiveSource(contextPrefix),
               streamCancelled: aborted,
             },
           }
@@ -329,7 +336,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             codeFetchResult,
             answerLength: answerSoFar.length,
             sourceCount: sources.length,
-            hasCodeContext: Boolean(contextPrefix),
+            hasCodeContext: hasLiveSource(contextPrefix),
             streamCancelled: aborted,
           }));
       res.end();
