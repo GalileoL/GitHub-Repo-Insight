@@ -9,7 +9,7 @@
  */
 import { codeChunkId, shouldIndexFile } from '../chunking/code-summary.js';
 import { GITHUB_API } from '../github/client.js';
-import { MAX_SOURCE_FILE_BYTES, MAX_SOURCE_FILES } from '../limits.js';
+import { MAX_SOURCE_FILE_BYTES, MAX_SOURCE_FILES, MAX_SOURCE_TOTAL_BYTES } from '../limits.js';
 import { fetchChunksByIds } from '../storage/index.js';
 import type { ScoredChunk } from '../types.js';
 import { createPathScorer, extractCodeTargets } from './code-match.js';
@@ -26,7 +26,8 @@ const MAX_DESCRIBED_FILES = 1;
 interface Tree {
   /** `indexable` is whether ingest would consider the file. */
   files: Array<{ path: string; size: number; indexable: boolean }>;
-  indexableCount: number;
+  /** Whether ingest's caps could not have held every file it would consider. */
+  exceedsIndex: boolean;
   truncated: boolean;
 }
 
@@ -53,7 +54,10 @@ async function requestTree(repo: string, indexKey: string, token: string): Promi
     const files = body.tree
       .filter((item) => item.type === 'blob')
       .map(({ path, size = 0 }) => ({ path, size, indexable: shouldIndexFile(path, size) }));
-    return { files, indexableCount: files.filter((f) => f.indexable).length, truncated: body.truncated };
+    const indexable = files.filter((f) => f.indexable);
+    const exceedsIndex = indexable.length > MAX_SOURCE_FILES ||
+      indexable.reduce((bytes, f) => bytes + f.size, 0) > MAX_SOURCE_TOTAL_BYTES;
+    return { files, exceedsIndex, truncated: body.truncated };
   } catch (err) {
     console.warn(JSON.stringify({
       type: 'repo_tree_failed',
@@ -142,7 +146,7 @@ export async function addUnindexedFiles(args: {
       coverageNote: coverage('The repository file list could not be read, and only part of its source may be indexed.'),
     };
   }
-  const partial = tree.truncated || tree.indexableCount > MAX_SOURCE_FILES;
+  const partial = tree.truncated || tree.exceedsIndex;
   const scorer = createPathScorer(question, repo);
 
   const found: string[] = [];
@@ -205,7 +209,7 @@ export async function addUnindexedFiles(args: {
   const notes: string[] = [];
   if (partial) {
     notes.push(
-      `Only part of this repository's code is indexed (at most ${MAX_SOURCE_FILES} files). If what is asked about is not in the context, say it may be outside the indexed part; do not say it does not exist.`,
+      `Only part of this repository's code is indexed (at most ${MAX_SOURCE_FILES} files and ${MAX_SOURCE_TOTAL_BYTES / 1_000_000} MB of source). If what is asked about is not in the context, say it may be outside the indexed part; do not say it does not exist.`,
     );
   }
   if (empty.length > 0) notes.push(`These files exist but are empty: ${empty.join(', ')}.`);

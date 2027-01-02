@@ -43,14 +43,14 @@ const SOURCE = `${"import x from 'y';\n".repeat(300)}export async function image
 
 const requests: Array<{ url: string; auth: string }> = [];
 
-function stubGitHub(options: { tree?: boolean; files?: string[] } = {}) {
+function stubGitHub(options: { tree?: boolean; files?: string[]; size?: number } = {}) {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { headers?: Record<string, string> }) => {
     requests.push({ url, auth: init?.headers?.Authorization ?? '' });
     if (url.includes('/git/trees/')) {
       if (options.tree === false) return new Response('', { status: 403 });
       return Response.json({
         truncated: false,
-        tree: (options.files ?? TREE).map((path) => ({ path, type: 'blob', size: path.includes('huge') ? 900_000 : path.endsWith('__init__.py') ? 0 : 40_000 })),
+        tree: (options.files ?? TREE).map((path) => ({ path, type: 'blob', size: path.includes('huge') ? 900_000 : path.endsWith('__init__.py') ? 0 : options.size ?? 40_000 })),
       });
     }
     return new Response(SOURCE);
@@ -183,6 +183,21 @@ describe('files outside the index', () => {
 
     expect(paths(chunks)).toEqual(paths(INDEXED));
     expect(coverageNote).toBe('');
+  });
+
+  it('treats a repository over the byte cap as partly indexed', async () => {
+    // Under 300 files, but more source than one ingest holds.
+    stubGitHub({ files: TREE.filter((p) => !p.includes('/other/')), size: 240_000 });
+    const small = await resolve('Which file implements the image optimizer?');
+    expect(small.coverageNote).toBe('');
+
+    clearTreeCache();
+    const many = Array.from({ length: 60 }, (_, i) => `src/big${i}.ts`);
+    stubGitHub({ files: [TARGET, ...many], size: 240_000 });
+    const { chunks, coverageNote } = await resolve('Which file implements the image optimizer?');
+
+    expect(paths(chunks)).toContain(TARGET);
+    expect(coverageNote).toContain('Only part of this repository');
   });
 
   it('does not list the tree when retrieval already has the named file or symbol', async () => {
