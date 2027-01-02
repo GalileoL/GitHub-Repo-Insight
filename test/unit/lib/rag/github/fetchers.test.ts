@@ -472,3 +472,126 @@ describe('prioritizeFetchedSourceFiles', () => {
     expect(ranked[0]?.path).toBe('src/router.ts');
   });
 });
+
+describe('fetchRepoData stable releases', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const release = (tag: string, day: number, prerelease = tag.includes('canary')) => ({
+    tag_name: tag,
+    name: tag,
+    body: '',
+    html_url: `https://github.com/owner/repo/releases/tag/${tag}`,
+    published_at: new Date(Date.UTC(2026, 0, day)).toISOString(),
+    prerelease,
+  });
+  /** 20 canaries, newest first. */
+  const canaries = Array.from({ length: 20 }, (_, i) => release(`v2.0.0-canary.${20 - i}`, 220 - i));
+
+  /** GraphQL returns `newest`; the REST calls see `all`. */
+  function stubGitHub(newest: ReturnType<typeof release>[], all = newest, options: { fail?: boolean } = {}) {
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/graphql')) {
+        return Response.json({
+          data: {
+            repository: {
+              releases: {
+                nodes: newest.map((r) => ({
+                  tagName: r.tag_name, name: r.name, body: r.body, url: r.html_url,
+                  publishedAt: r.published_at, isPrerelease: r.prerelease,
+                })),
+              },
+            },
+          },
+        });
+      }
+      calls.push(url.replace('https://api.github.com/repos/owner/repo', ''));
+      if (options.fail) return new Response('', { status: 502 });
+      if (url.endsWith('/releases/latest')) {
+        const stable = all.find((r) => !r.prerelease);
+        return stable ? Response.json(stable) : new Response('', { status: 404 });
+      }
+      return Response.json(all.slice(0, 100));
+    }));
+    return calls;
+  }
+
+  const tags = async () => (await fetchRepoData('owner/repo', 'token')).releases.map((r) => r.tag_name);
+
+  it('swaps the oldest pre-releases for the newest stable releases', async () => {
+    const stable = [5, 4, 3, 2].map((n) => release(`v1.${n}.0`, n * 10));
+    const calls = stubGitHub(canaries, [...canaries, ...stable]);
+
+    const kept = await tags();
+
+    expect(kept).toHaveLength(20);
+    expect(kept.slice(0, 17)).toEqual(canaries.slice(0, 17).map((r) => r.tag_name));
+    expect(kept.slice(17)).toEqual(['v1.5.0', 'v1.4.0', 'v1.3.0']);
+    expect(calls).toEqual(['/releases/latest', '/releases?per_page=100']);
+  });
+
+  it('finds a stable release that is more than a page back', async () => {
+    const many = Array.from({ length: 100 }, (_, i) => release(`v2.0.0-canary.${200 - i}`, 500 - i));
+    stubGitHub(many.slice(0, 20), [...many, release('v1.0.0', 1)]);
+
+    const kept = await tags();
+
+    expect(kept).toHaveLength(20);
+    expect(kept.at(-1)).toBe('v1.0.0');
+  });
+
+  it('keeps the pre-releases when the repository has no stable release', async () => {
+    stubGitHub(canaries);
+
+    expect(await tags()).toEqual(canaries.map((r) => r.tag_name));
+  });
+
+  it.each([
+    ['enough stable releases', Array.from({ length: 20 }, (_, i) => release(i < 3 ? `v1.${i}.0` : `v2.0.0-canary.${i}`, 100 - i))],
+    ['no pre-releases', [release('v1.1.0', 2), release('v1.0.0', 1)]],
+    ['no releases', []],
+  ])('makes no extra request with %s', async (_case, newest) => {
+    const calls = stubGitHub(newest);
+
+    expect(await tags()).toEqual(newest.map((r) => r.tag_name));
+    expect(calls).toEqual([]);
+  });
+
+  it('fails rather than dropping stored stable releases when GitHub cannot answer', async () => {
+    stubGitHub(canaries, canaries, { fail: true });
+
+    await expect(fetchRepoData('owner/repo', 'token')).rejects.toThrow('GitHub API error 502');
+  });
+
+  it('still looks for stable releases when dropped drafts leave fewer than 20', async () => {
+    stubGitHub(canaries.slice(0, 19), [...canaries, release('v1.0.0', 1)]);
+
+    expect(await tags()).toContain('v1.0.0');
+  });
+
+  it('keeps the release GitHub marks as latest ahead of later backports', async () => {
+    const backports = [3, 2, 1].map((n) => release(`v1.0.${n}`, 200 + n));
+    const current = release('v2.5.0', 100);
+    // GitHub marks `current` as latest; the stub answers with the first stable one it holds.
+    stubGitHub(canaries, [current, ...backports, ...canaries]);
+
+    expect(await tags()).toEqual(expect.arrayContaining(['v2.5.0', 'v1.0.3', 'v1.0.2']));
+  });
+
+  it('adds stable releases after falling back to REST', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/graphql')) return new Response('', { status: 500 });
+      if (url.endsWith('/releases/latest')) return Response.json(release('v1.0.0', 1));
+      if (url.includes('/releases?per_page=20')) return Response.json(canaries);
+      if (url.includes('/readme')) return new Response('', { status: 404 });
+      return Response.json(url.includes('per_page=100') && url.includes('/releases') ? canaries : []);
+    }));
+
+    const kept = await tags();
+
+    expect(kept).toHaveLength(20);
+    expect(kept.at(-1)).toBe('v1.0.0');
+  });
+});

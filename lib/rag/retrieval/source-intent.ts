@@ -1,4 +1,4 @@
-import type { ChunkType, QueryCategory } from '../types.js';
+import type { ChunkType, QueryCategory, ScoredChunk } from '../types.js';
 
 /**
  * Releases and issues are few and easily crowded out by long PRs and commit batches, and
@@ -29,7 +29,8 @@ const PROBLEM = /\bbugs?\b|问题|缺陷/i;
 const LATEST = /\b(?:latest|newest|recent(?:ly)?|new(?:ly)?|last|previous)\b|最新|最近|近期|新的|上一个|最后一个/i;
 const EXACT_VERSION = /\bv?(\d+\.\d+(?:\.\d+)?(?:-[a-z]+(?:\.\d+)?)?)/i;
 const MAJOR_LINE = /\bv(\d+)\b(?!\.\d)|\b(\d+)\.x\b/i;
-const PRERELEASE = /\b(?:pre-?releases?|alpha|beta|canary|rc)\b|预发布|测试版/i;
+const PRERELEASE = /\b(?:pre-?releases?|release candidates?|previews?|alphas?|betas?|canary|canaries|nightly|nightlies|rcs?)\b|预发布|预览版|测试版|候选版|内测|公测/i;
+const FULL_VERSION = /\bv?\d+\.\d+\.\d+/;
 /** A question about PRs or commits is answered by them, whatever else it mentions. */
 // 提交 also means "submitted": "最近提交的 issue" asks for issues.
 const OTHER_SOURCE = /\bprs?\b|\bpull requests?\b|\bcommits?\b|提交(?!的?\s*(?:issue|问题|议题|bug))|合并请求|拉取请求/i;
@@ -53,6 +54,46 @@ export function askedSources(query: string, category: QueryCategory | undefined)
     major: line?.[1] ?? line?.[2],
     prereleases: PRERELEASE.test(query),
   };
+}
+
+/**
+ * Tells the model which cited releases are previews, so "the latest version" is not
+ * answered with a canary. Empty unless releases are cited for a question about versions
+ * that neither asks for previews nor names one exact version. Relies only on the tag
+ * every index already stores.
+ */
+export function releaseNote(question: string, chunks: ScoredChunk[]): string {
+  const aboutVersions = [RELEASE, VERSION, RELEASED].some((pattern) => pattern.test(question));
+  if (!aboutVersions || PRERELEASE.test(question) || FULL_VERSION.test(question)) return '';
+
+  const releases = chunks.map((sc) => sc.chunk.metadata).filter((m) => m.type === 'release');
+  let stable = releases.filter((m) => !m.tags?.includes('prerelease'));
+  if (releases.length === stable.length) return '';
+
+  const line = MAJOR_LINE.exec(question);
+  const major = line?.[1] ?? line?.[2];
+  if (major) stable = stable.filter((m) => versionOf(m.releaseName)?.[0] === Number(major));
+
+  const newest = highestRelease(stable);
+  const advice = newest
+    ? `Of the releases in this context, ${newest.releaseName} is the newest stable one. Treat it as the latest version and describe pre-releases (canary, beta, release candidate) as previews.`
+    : 'No stable release asked about is in this context, only pre-releases (canary, beta or release candidate). Say clearly that these are previews, not stable releases, and that a stable release may exist but not be indexed.';
+  return `[Release status] ${advice}\n\n`;
+}
+
+/** [major, minor, patch] of names such as "v16.5.3". */
+function versionOf(name: string | undefined): number[] | undefined {
+  return /^v?(\d+)\.(\d+)\.(\d+)$/.exec(name ?? '')?.slice(1).map(Number);
+}
+
+/** By version number, so a backport published later does not count as the latest. */
+function highestRelease<T extends { releaseName?: string; createdAt?: string }>(releases: T[]): T | undefined {
+  const byVersion = (a: T, b: T) => {
+    const [x, y] = [versionOf(a.releaseName), versionOf(b.releaseName)];
+    if (!x || !y) return byNewest(a, b);
+    return y[0] - x[0] || y[1] - x[1] || y[2] - x[2];
+  };
+  return [...releases].sort(byVersion)[0];
 }
 
 /** Newest first; undated chunks last. */

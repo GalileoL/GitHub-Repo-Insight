@@ -368,6 +368,25 @@ describe('api/rag/ask handler integration', () => {
     });
   });
 
+  it('tells the model when the only releases cited are previews', async () => {
+    mocks.classifyQuery.mockReturnValueOnce({ category: 'changes', typeFilter: ['release'] });
+    mocks.hybridSearch.mockResolvedValue([{
+      chunk: {
+        id: 'r',
+        content: 'Release v2.0.0-canary.1',
+        metadata: { repo: 'public:1', type: 'release', title: 'Release', githubUrl: '', releaseName: 'v2.0.0-canary.1', tags: ['prerelease'] },
+      },
+      score: 1,
+    }]);
+
+    await handler(
+      createMockReq({ repo: 'owner/repo', question: 'What is the latest version?' }) as never,
+      createMockRes() as never,
+    );
+
+    expect(mocks.generateAnswer.mock.calls[0][3]).toContain('[Release status]');
+  });
+
   it('short-circuits pure analytics queries without touching retrieval', async () => {
     mocks.classifyIntent.mockReturnValue({
       intent: 'repo_analytics',

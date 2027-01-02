@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { classifyQuery } from '../../lib/rag/retrieval/router.js';
 import { addUnindexedFiles } from '../../lib/rag/retrieval/repo-files.js';
+import { releaseNote } from '../../lib/rag/retrieval/source-intent.js';
 import { hybridSearch } from '../../lib/rag/retrieval/hybrid.js';
 import {
   generateAnswerStream,
@@ -185,6 +186,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
       }
 
+      // A code question has no release note, so this never replaces its context.
+      contextPrefix = releaseNote(question, chunks) || contextPrefix;
       sources = buildSources(chunks);
       contextText = buildContextText(chunks);
     }

@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { classifyQuery } from '../../lib/rag/retrieval/router.js';
 import { addUnindexedFiles } from '../../lib/rag/retrieval/repo-files.js';
+import { releaseNote } from '../../lib/rag/retrieval/source-intent.js';
 import { hybridSearch } from '../../lib/rag/retrieval/hybrid.js';
 import {
   generateAnswer,
@@ -400,7 +401,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // Merge code context with analytics context
-    const fullContextPrefix = coverageNote + codeContextPrefix + (analyticsContext || '');
+    const fullContextPrefix =
+      coverageNote + releaseNote(question, chunks) + codeContextPrefix + (analyticsContext || '');
 
     const wantStream = req.body?.stream === true;
 
