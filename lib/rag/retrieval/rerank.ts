@@ -1,9 +1,14 @@
-import type { ScoredChunk } from '../types.js';
+import type { QueryCategory, ScoredChunk } from '../types.js';
 import { createCodeMatcher, type CodeTargets } from './code-match.js';
+import { askedSources, byNewest, type AskedSources } from './source-intent.js';
 
 const MAX_CODE_SLOTS = 5;
 /** Summaries kept on similarity alone when the question names none by path, symbol or word. */
 const UNNAMED_CODE_SLOTS = 2;
+/** Slots for asked releases and issues; when the newest are wanted, some stay for the best matches. */
+const ASKED_SLOTS = 4;
+const NEWEST_SLOTS = 3;
+const MATCHING_SLOTS = 2;
 
 /**
  * Lightweight reranker that boosts scores based on:
@@ -12,12 +17,14 @@ const UNNAMED_CODE_SLOTS = 2;
  * - Query term overlap in title
  *
  * Code summaries are only retrieved for code questions. They are short and undated, so
- * these boosts would bury them; they get reserved slots at the front instead.
+ * these boosts would bury them; they get reserved slots at the front instead. So do the
+ * releases and issues a question asks for, newest first when it asks for the latest.
  */
 export function rerank(
   results: ScoredChunk[],
   query: string,
   topK: number,
+  category?: QueryCategory,
 ): ScoredChunk[] {
   const now = Date.now();
   const queryTerms = query.toLowerCase().split(/\s+/).filter((t) => t.length > 2);
@@ -48,11 +55,34 @@ export function rerank(
   scored.sort((a, b) => b.score - a.score);
 
   const code = selectCode(results, query).slice(0, topK);
+  const asked = selectAsked(scored, results, askedSources(query, category));
   const others = scored
-    .filter((sc) => sc.chunk.metadata.type !== 'code_summary')
-    .slice(0, topK - code.length);
+    .filter((sc) => sc.chunk.metadata.type !== 'code_summary' && !asked.includes(sc))
+    .slice(0, Math.max(0, topK - code.length - asked.length));
 
-  return [...code, ...others];
+  return [...code, ...asked, ...others].slice(0, topK);
+}
+
+/**
+ * The releases and issues the question asks for. For the latest ones: the newest by date,
+ * then the best matches, so a topic in the question ("recent issues about proxies") is
+ * not lost to recency. `results` still carries the retrieval order, without boosts.
+ */
+function selectAsked(scored: ScoredChunk[], results: ScoredChunk[], { types, latest }: AskedSources): ScoredChunk[] {
+  return types.flatMap((type) => {
+    const ofType = scored.filter((sc) => sc.chunk.metadata.type === type);
+    if (!latest) return ofType.slice(0, Math.floor(ASKED_SLOTS / types.length));
+
+    const newest = [...ofType]
+      .sort((a, b) => byNewest(a.chunk.metadata, b.chunk.metadata))
+      .slice(0, Math.floor(NEWEST_SLOTS / types.length));
+    const matching = [...results]
+      .sort((a, b) => b.score - a.score)
+      .map((sc) => ofType.find((o) => o.chunk.id === sc.chunk.id))
+      .filter((sc): sc is ScoredChunk => sc !== undefined && !newest.includes(sc))
+      .slice(0, Math.floor(MATCHING_SLOTS / types.length));
+    return [...newest, ...matching];
+  });
 }
 
 /**

@@ -2,6 +2,7 @@ import type { ScoredChunk, ChunkType, QueryCategory } from '../types.js';
 import { vectorSearch } from './vector.js';
 import { keywordSearch } from './keyword.js';
 import { rerank } from './rerank.js';
+import { askedSources } from './source-intent.js';
 
 /**
  * Hybrid retrieval: combine vector + keyword results using
@@ -46,12 +47,13 @@ export async function hybridSearch(
     .sort((a, b) => b.score - a.score)
     .map(({ chunk, score }) => ({ chunk, score }));
 
-  // Take more than needed for reranking; rerank picks code summaries on its own terms,
-  // so none of them is cut here.
+  // Take more than needed for reranking; rerank picks code summaries and asked sources
+  // on its own terms, so none of them is cut here.
+  const reserved: ChunkType[] = ['code_summary', ...askedSources(query, queryCategory).types];
   const candidates = merged.filter(
-    (sc, i) => i < topK * 2 || sc.chunk.metadata.type === 'code_summary',
+    (sc, i) => i < topK * 2 || reserved.includes(sc.chunk.metadata.type),
   );
 
   // Rerank
-  return rerank(candidates, query, topK);
+  return rerank(candidates, query, topK, queryCategory);
 }

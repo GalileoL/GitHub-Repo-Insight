@@ -458,7 +458,7 @@ describe('api/rag/ask handler integration', () => {
     expect(mocks.hybridSearch.mock.calls[1][0]).toBe('retry handler implementation');
     expect(mocks.mergeResults).toHaveBeenCalledTimes(1);
     expect(mocks.toScoredChunks).toHaveBeenCalledTimes(1);
-    expect(mocks.rerank).toHaveBeenCalledWith([rewriteChunk], 'How does retry work?', 8);
+    expect(mocks.rerank).toHaveBeenCalledWith([rewriteChunk], 'How does retry work?', 8, expect.any(String));
   });
 
   it.each([404, 503])('never reads the shared index when repo access is denied (%i)', async (status) => {

@@ -1,5 +1,6 @@
 import type { QueryCategory, ChunkType } from '../types.js';
 import { extractCodeTargets, stripNoise, PRODUCT_RE } from './code-match.js';
+import { askedSources } from './source-intent.js';
 
 type Route = { category: QueryCategory; typeFilter: ChunkType[] | undefined };
 
@@ -23,7 +24,7 @@ const CODE_LOOKUP = [
 
 // Naming one of these asks about that kind of source, even if code is mentioned too.
 const DOC_SOURCES = /\b(?:readme|documentation|docs|tutorials?|getting started|install(?:ation|ing)?|setup)\b/;
-const CHANGE_SOURCES = /\b(?:releases?|changelog|commits?|breaking changes?)\b/;
+const CHANGE_SOURCES = /\b(?:releases?|changelog|commits?|breaking changes?|(?:latest|newest) versions?)\b/;
 const COMMUNITY_SOURCES = /\b(?:issues?|prs?|pull requests?|discussions?|contributors?|feature requests?)\b/;
 
 // A location question that a named source above takes precedence over.
@@ -42,16 +43,16 @@ const ZH_CODE_LOOKUP = [
   /(?:在|于)哪(?:里|儿)?[^，。？?]{0,8}(?:实现|定义)|(?:实现|定义)(?:在|于)哪/,
   /(?:怎么|怎样|如何)实现的/,
 ];
-/** With one of these, a Chinese lookup is about code even if a source word appears too. */
 /** "在哪个版本实现的" asks for a release, not a place in the code. */
 const ZH_WHICH_VERSION = /哪(?:一)?个?版本|哪一?版/;
+/** With one of these, a Chinese lookup is about code even if a source word appears too. */
 const ZH_IMPLEMENTATION = /实现|定义|负责/;
 const ZH_NOT_CODE = /\bprs?\b|\bissues?\b|议题|(?:还没有?|尚未|未)实现/;
 /** "在哪里下载" asks for a place that is not in the code. */
 const ZH_NOT_LOCATION = /下载|官网|反馈|讨论|社区/;
 const ZH_DOC_SOURCES = /文档|教程|安装|入门指南|快速开始/;
 const ZH_CHANGE_SOURCES = /版本|发布|更新日志|变更日志|提交记录|提交历史|破坏性变更/;
-const ZH_COMMUNITY_SOURCES = /(?:bug|缺陷|问题)[^，。？?]{0,4}最多|(?:还没有?|尚未)实现|议题|拉取请求|合并请求|贡献者|讨论区|功能请求|常见(?:的)?问题|(?:开放|未解决|已知)的?问题|哪些问题/;
+const ZH_COMMUNITY_SOURCES = /(?:bug|缺陷|问题)[^，。？?]{0,4}最多|(?:还没有?|尚未)实现|议题|拉取请求|合并请求|贡献者|讨论区|功能请求|常见(?:的)?问题|(?:开放|未解决|已知)的?问题|哪些问题|问题有哪些|(?:最新|最近|近期)的?问题/;
 const ZH_HISTORY_WORDS = /(?:最近|近期)[^，。？?]{0,10}(?:改|变|更新|提交)|改了什么|改动历史|修改历史|变更历史/;
 const ZH_LOOSE_CODE_LOOKUP = /源码|源代码|函数|在哪(?:里|儿)?|(?:怎么|怎样|如何)实现|实现(?:原理|方式|逻辑)|代码实现/;
 const ZH_DOC_WORDS = /是什么|做什么|怎么用|如何使用|用法|示例|介绍|简介|用途/;
@@ -125,5 +126,8 @@ export function classifyQuery(query: string, repo?: string): Route {
     unnamed.toLowerCase().replace(SOURCE_AS_ADJECTIVE, '').replace(ZH_SOURCE_AS_ADJECTIVE, ''),
     names.length > 0,
   );
-  return { category, typeFilter: ROUTES[category] && [...ROUTES[category]] };
+  const route = ROUTES[category];
+  // "Latest issues" reads as a history question, which would otherwise leave issues out.
+  const typeFilter = route && [...new Set([...route, ...askedSources(query, category).types])];
+  return { category, typeFilter };
 }

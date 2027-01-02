@@ -3,11 +3,13 @@
  * chunkers; PR bodies are long, recent and reuse the questions' wording, so they compete
  * with the short code summaries the way they did on the live site.
  */
-import { chunkCodeSummaries, chunkPulls } from '../../../../../../lib/rag/chunking/index.js';
+import { chunkCodeSummaries, chunkCommits, chunkIssues, chunkPulls, chunkReleases } from '../../../../../../lib/rag/chunking/index.js';
 import type { Chunk, ChunkType } from '../../../../../../lib/rag/types.js';
 
 export const EXPRESS = 'expressjs/express';
 export const NEXT = 'vercel/next.js';
+/** Express as indexed, with its real release dates, for the history questions. */
+export const HISTORY = 'expressjs/express-history';
 
 const filler =
   'This change was discussed with the maintainers and covered by additional tests. ' +
@@ -161,7 +163,60 @@ const REPOS: Record<string, Chunk[]> = {
   ],
 };
 
+/** Tag, publication date and body length of Express releases; older bodies are long too. */
+const releases: Array<[string, string, number]> = [
+  ['v5.3.0', '2026-10-09', 3000],
+  ['v4.22.3', '2026-09-14', 800],
+  ['v4.22.2', '2026-05-11', 700],
+  ['v5.2.1', '2025-12-01', 450],
+  ['v5.1.0', '2025-03-31', 3000],
+  ['v5.0.0', '2024-09-10', 3000],
+  ['5.0.0-beta.2', '2024-03-25', 3000],
+  ['4.18.3', '2024-02-29', 2800],
+];
+
+const issue = (number: number, title: string, body: string, created: string, state = 'open') => ({
+  number,
+  title,
+  body,
+  state,
+  user: 'reporter',
+  created_at: `${created}T00:00:00Z`,
+  html_url: `https://github.com/${HISTORY}/issues/${number}`,
+  labels: [],
+});
+
+/** Ingest order: commits, releases, pulls, issues. */
+const history: Chunk[] = [
+  ...chunkCommits(HISTORY, Array.from({ length: 100 }, (_, i) => ({
+    sha: `${i}`.padStart(7, '0'),
+    message: `deps: bump version for the next release (#${7000 + i})`,
+    html_url: '',
+    date: new Date(Date.UTC(2026, 11, 30) - i * 86_400_000).toISOString(),
+    author: 'maintainer',
+  }))),
+  ...chunkReleases(HISTORY, releases.map(([tag, date, length]) => ({
+    tag_name: tag,
+    name: tag,
+    body: "## What's Changed\n* fix and improve things\n".repeat(80).slice(0, length),
+    html_url: `https://github.com/${HISTORY}/releases/tag/${tag}`,
+    published_at: `${date}T00:00:00Z`,
+    prerelease: tag.includes('beta'),
+  }))),
+  ...pulls(HISTORY, expressPulls),
+  ...chunkIssues(HISTORY, [
+    issue(11, 'Router drops trailing slash', 'Reported on Windows.', '2024-05-02', 'closed'),
+    issue(12, 'ETag mismatch behind a proxy', 'The ETag differs behind a proxy.', '2025-02-10'),
+    issue(13, 'Memory leak with large bodies', 'Memory grows on upload.', '2025-08-21'),
+    issue(14, 'Types missing for res.sendFile', 'Typings are out of date.', '2026-03-03'),
+    issue(15, 'Query parser changes in v5', 'Nested objects are no longer parsed.', '2026-07-19'),
+    issue(16, 'Crash on malformed cookie header', 'The server throws on startup.', '2026-10-30'),
+    issue(17, 'Static files served twice', 'Duplicate responses with two mounts.', '2026-11-12'),
+  ]),
+];
+
 export const CORPUS: Record<string, Chunk[]> = {
   [EXPRESS]: indexed('public:237159', REPOS[EXPRESS]),
   [NEXT]: indexed('public:70107786', REPOS[NEXT]),
+  [HISTORY]: indexed('public:1', history),
 };
