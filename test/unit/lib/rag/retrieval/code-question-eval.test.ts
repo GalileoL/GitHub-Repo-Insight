@@ -1,0 +1,118 @@
+/**
+ * Offline evaluation of Ask Repo retrieval. Storage is in memory and "vector search" is a
+ * bag-of-words cosine, so this checks routing, candidate selection and ranking — not how
+ * real embeddings order these chunks.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { ScoredChunk } from '../../../../../lib/rag/types.js';
+import { CORPUS, EXPRESS, NEXT } from './fixtures/eval-corpus.js';
+
+const words = (text: string) => text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+
+function cosine(a: string, b: string): number {
+  const count = (list: string[]) => list.reduce((m, w) => m.set(w, (m.get(w) ?? 0) + 1), new Map<string, number>());
+  const x = count(words(a));
+  const y = count(words(b));
+  const norm = (m: Map<string, number>) => Math.sqrt([...m.values()].reduce((s, v) => s + v * v, 0));
+  const dot = [...x].reduce((s, [w, v]) => s + v * (y.get(w) ?? 0), 0);
+  return dot / (norm(x) * norm(y) || 1);
+}
+
+vi.mock('../../../../../lib/rag/embeddings/index.js', () => ({
+  embedText: async (text: string) => text as unknown as number[],
+}));
+
+vi.mock('../../../../../lib/rag/storage/index.js', () => {
+  const all = (repo: string): ScoredChunk[] => (CORPUS[repo] ?? []).map((chunk) => ({ chunk, score: 1 }));
+  return {
+    normalizeRepo: (repo: string) => repo.toLowerCase(),
+    queryVectors: async (query: unknown, topK: number, filter: string) => {
+      const repo = /repo = '([^']+)'/.exec(filter)![1];
+      const only = /type IN \(([^)]*)\)/.exec(filter)?.[1];
+      const not = /type != '(\w+)'/.exec(filter)?.[1];
+      return all(repo)
+        .filter(({ chunk }) => (!only || only.includes(`'${chunk.metadata.type}'`)) && chunk.metadata.type !== not)
+        .map(({ chunk }) => ({ chunk, score: cosine(query as string, `${chunk.metadata.title} ${chunk.content}`) }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, topK);
+    },
+    fetchCoreRepoChunks: async (repo: string, types?: string[]) =>
+      all(repo).filter(({ chunk }) => chunk.metadata.type !== 'code_summary' && (!types || types.includes(chunk.metadata.type))),
+    fetchCodeSummaryChunks: async (repo: string) => all(repo).filter(({ chunk }) => chunk.metadata.type === 'code_summary'),
+    fetchAllRepoChunks: async (repo: string) => all(repo),
+  };
+});
+
+import { classifyQuery } from '../../../../../lib/rag/retrieval/router.js';
+import { hybridSearch } from '../../../../../lib/rag/retrieval/hybrid.js';
+import { analyzeAndRewrite } from '../../../../../lib/rag/retrieval/rewrite.js';
+import { mergeResults, toScoredChunks } from '../../../../../lib/rag/retrieval/merge.js';
+import { rerank } from '../../../../../lib/rag/retrieval/rerank.js';
+
+/** The retrieval steps of api/rag/ask.ts. */
+async function retrieve(repo: string, question: string): Promise<ScoredChunk[]> {
+  const { typeFilter, category } = classifyQuery(question, repo);
+  const first = await hybridSearch(question, repo, 8, typeFilter, category);
+  const { decision, candidates } = await analyzeAndRewrite(question, category, first, 'rerank_boosted');
+  if (decision.mode === 'none') return first;
+  const passes = await Promise.all(candidates.map((c) => hybridSearch(c.query, repo, 8, typeFilter, category)));
+  return rerank(toScoredChunks(mergeResults(first, passes, candidates)), question, 8);
+}
+
+const CODE_QUESTIONS: Array<[string, string, string]> = [
+  [EXPRESS, 'How does res.send decide the Content-Type and ETag? Which file and function implement it?', 'lib/response.js'],
+  [EXPRESS, 'Where is the function compileETag implemented?', 'lib/utils.js'],
+  [EXPRESS, 'Show me the code of createApplication in lib/express.js', 'lib/express.js'],
+  [NEXT, 'Which file implements the image optimizer?', 'packages/next/src/server/image-optimizer.ts'],
+];
+
+/** [repo, question, type that must be in the sources] */
+const OTHER_QUESTIONS: Array<[string, string, string]> = [
+  [EXPRESS, 'What pull requests changed ETag handling?', 'pr'],
+  [EXPRESS, 'How do I install express? Is there documentation?', 'readme'],
+];
+
+/**
+ * Known gap, unchanged by code retrieval: long, recent PRs still push the one matching
+ * issue or release out of the sources.
+ */
+const CROWDED_BY_PRS: Array<[string, string, string]> = [
+  [EXPRESS, 'Are there open issues about ETag behind a proxy?', 'issue'],
+  [EXPRESS, 'What changed in the latest release?', 'release'],
+  [NEXT, 'What are the most common issues with the image optimizer?', 'issue'],
+];
+
+describe('code question evaluation set', () => {
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-01-02T00:00:00Z'));
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+  });
+
+  it.each(CODE_QUESTIONS)('%s: "%s" cites %s', async (repo, question, file) => {
+    const chunks = await retrieve(repo, question);
+    const codeFiles = chunks.filter((c) => c.chunk.metadata.type === 'code_summary').map((c) => c.chunk.metadata.filePath);
+    // The right file must be among the three the code fetch stage reads.
+    expect(codeFiles.slice(0, 3)).toContain(file);
+    // Useful PRs stay alongside the code.
+    expect(chunks.some((c) => c.chunk.metadata.type === 'pr')).toBe(true);
+  });
+
+  it.each(OTHER_QUESTIONS)('%s: "%s" still returns %s sources without code', async (repo, question, type) => {
+    const chunks = await retrieve(repo, question);
+    expect(chunks.map((c) => c.chunk.metadata.type)).toContain(type);
+    expect(chunks.map((c) => c.chunk.metadata.type)).not.toContain('code_summary');
+  });
+
+  it.fails.each(CROWDED_BY_PRS)('%s: "%s" returns a %s source', async (repo, question, type) => {
+    const chunks = await retrieve(repo, question);
+    expect(chunks.map((c) => c.chunk.metadata.type)).toContain(type);
+  });
+
+  it.each(CROWDED_BY_PRS)('%s: "%s" searches %s chunks and no code', async (repo, question, type) => {
+    expect(classifyQuery(question, repo).typeFilter).toContain(type);
+    expect(classifyQuery(question, repo).typeFilter).not.toContain('code_summary');
+  });
+});

@@ -44,9 +44,14 @@ export async function hybridSearch(
   // Sort by fused score
   const merged: ScoredChunk[] = Array.from(fusedScores.values())
     .sort((a, b) => b.score - a.score)
-    .slice(0, topK * 2) // take more than needed for reranking
     .map(({ chunk, score }) => ({ chunk, score }));
 
+  // Take more than needed for reranking; rerank picks code summaries on its own terms,
+  // so none of them is cut here.
+  const candidates = merged.filter(
+    (sc, i) => i < topK * 2 || sc.chunk.metadata.type === 'code_summary',
+  );
+
   // Rerank
-  return rerank(merged, query, topK);
+  return rerank(candidates, query, topK);
 }

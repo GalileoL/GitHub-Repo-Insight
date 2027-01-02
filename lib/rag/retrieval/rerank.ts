@@ -1,10 +1,18 @@
 import type { ScoredChunk } from '../types.js';
+import { createCodeMatcher, type CodeTargets } from './code-match.js';
+
+const MAX_CODE_SLOTS = 5;
+/** Summaries kept on similarity alone when the question names none by path, symbol or word. */
+const UNNAMED_CODE_SLOTS = 2;
 
 /**
  * Lightweight reranker that boosts scores based on:
  * - Recency (newer chunks get a boost)
  * - Content length (prefer substantial chunks over tiny ones)
  * - Query term overlap in title
+ *
+ * Code summaries are only retrieved for code questions. They are short and undated, so
+ * these boosts would bury them; they get reserved slots at the front instead.
  */
 export function rerank(
   results: ScoredChunk[],
@@ -37,7 +45,48 @@ export function rerank(
     return { ...sc, score: sc.score + boost };
   });
 
-  return scored
+  scored.sort((a, b) => b.score - a.score);
+
+  const selected = selectCode(results, query).slice(0, topK);
+  const others = scored
+    .filter((sc) => sc.chunk.metadata.type !== 'code_summary')
+    .slice(0, topK - selected.length);
+
+  // Later stages read the first score as the best one, so reserved slots carry it.
+  const topScore = others[0]?.score ?? 0;
+  const code = selected.map((sc) => ({ ...sc, score: Math.max(sc.score, topScore) }));
+
+  return [...code, ...others];
+}
+
+/** Summaries the question names, best first, plus the most similar of the rest. */
+function selectCode(results: ScoredChunk[], query: string): ScoredChunk[] {
+  const matcher = createCodeMatcher(query);
+  const bySimilarity = results
+    .filter((sc) => sc.chunk.metadata.type === 'code_summary')
     .sort((a, b) => b.score - a.score)
-    .slice(0, topK);
+    .map((sc) => ({ sc, ...matcher(sc.chunk) }));
+
+  const best = Math.max(0, ...bySimilarity.map(({ score }) => score));
+  const named = bySimilarity
+    .filter(({ score }) => score > 0 && score >= best * 0.4)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, MAX_CODE_SLOTS - 1);
+  const nearest = bySimilarity.slice(0, named.length > 0 ? 1 : UNNAMED_CODE_SLOTS);
+
+  return [...new Set([...named, ...nearest])].map(({ sc, targets }) => withAskedSymbolsFirst(sc, targets));
+}
+
+/** The code fetch stage cuts its window around the first symbol found in the file. */
+function withAskedSymbolsFirst(sc: ScoredChunk, { members, symbols }: CodeTargets): ScoredChunk {
+  const known = sc.chunk.metadata.symbolNames ?? [];
+  const isKnown = (name: string) => known.some((k) => k.toLowerCase() === name.toLowerCase());
+  const asked = [
+    ...members.filter((member) => member.split('.').some(isKnown)),
+    ...known.filter((name) => symbols.some((s) => s.toLowerCase() === name.toLowerCase())),
+  ];
+  if (asked.length === 0) return sc;
+
+  const symbolNames = [...new Set([...asked, ...known])];
+  return { ...sc, chunk: { ...sc.chunk, metadata: { ...sc.chunk.metadata, symbolNames } } };
 }

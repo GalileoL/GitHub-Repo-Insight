@@ -13,13 +13,22 @@ export async function vectorSearch(
   const embedding = await embedText(query);
   const normalizedRepo = normalizeRepo(repo);
 
-  let filter = `repo = '${normalizedRepo}'`;
-  if (typeFilter && typeFilter.length > 0) {
-    const types = typeFilter.map((t) => `'${t}'`).join(', ');
-    filter += ` AND type IN (${types})`;
-  } else if (queryCategory && queryCategory !== 'code') {
-    filter += ` AND type != 'code_summary'`;
+  const search = (types?: ChunkType[]) => {
+    let filter = `repo = '${normalizedRepo}'`;
+    if (types && types.length > 0) {
+      filter += ` AND type IN (${types.map((t) => `'${t}'`).join(', ')})`;
+    } else if (queryCategory && queryCategory !== 'code') {
+      filter += ` AND type != 'code_summary'`;
+    }
+    return queryVectors(embedding, topK, filter);
+  };
+
+  // Code summaries are short and lose to long PR text, so they get their own candidates.
+  const others = typeFilter?.filter((t) => t !== 'code_summary') ?? [];
+  if (others.length > 0 && typeFilter?.includes('code_summary')) {
+    const results = await Promise.all([search(others), search(['code_summary'])]);
+    return results.flat().sort((a, b) => b.score - a.score);
   }
 
-  return queryVectors(embedding, topK, filter);
+  return search(typeFilter);
 }

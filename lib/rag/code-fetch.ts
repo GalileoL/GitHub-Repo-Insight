@@ -37,7 +37,11 @@ export function extractCodeWindow(content: string, symbolNames: string[], maxCha
 
     const startLine = Math.max(0, matchLine - 50);
     const endLine = Math.min(lines.length, matchLine + 100);
-    return lines.slice(startLine, endLine).join('\n').slice(0, maxChars);
+    const window = lines.slice(startLine, endLine).join('\n');
+    // Long lines before the match must not push it past the character limit.
+    const matchOffset = lines.slice(startLine, matchLine).join('\n').length;
+    const from = Math.max(0, matchOffset - Math.floor(maxChars / 4));
+    return window.slice(from, from + maxChars);
   }
 
   return content.slice(0, maxChars);

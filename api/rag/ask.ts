@@ -254,7 +254,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // 1. Classify the query to determine type filter
-    const { typeFilter, category } = classifyQuery(question);
+    const { typeFilter, category } = classifyQuery(question, repo);
 
     // 2. First-pass retrieval
     const t0 = Date.now();
