@@ -1,29 +1,19 @@
-import { Index } from '@upstash/vector';
-import { Redis } from '@upstash/redis';
+import { createRedis, createVectorIndex, isRedisConfigured, type AppIndex, type AppRedis } from '../../upstash.js';
 import type { Chunk, ChunkMetadata, ScoredChunk, Source } from '../types.js';
 
-let index: Index | null = null;
-let redis: Redis | null = null;
-type IndexRangePage = Awaited<ReturnType<Index['range']>>;
+let index: AppIndex | null = null;
+let redis: AppRedis | null = null;
+type IndexRangePage = Awaited<ReturnType<AppIndex['range']>>;
 
-function getIndex(): Index {
-  if (!index) {
-    index = new Index({
-      url: process.env.UPSTASH_VECTOR_REST_URL!,
-      token: process.env.UPSTASH_VECTOR_REST_TOKEN!,
-    });
-  }
+function getIndex(): AppIndex {
+  index ??= createVectorIndex();
   return index;
 }
 
-function getRedis(): Redis | null {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return null;
+function getRedis(): AppRedis | null {
+  if (!isRedisConfigured()) return null;
 
-  if (!redis) {
-    redis = new Redis({ url, token });
-  }
+  redis ??= createRedis();
 
   return redis;
 }
@@ -527,7 +517,7 @@ function withEvalTimestamp(data: Record<string, unknown>): string {
 }
 
 async function indexEvalRequest(
-  r: Redis,
+  r: AppRedis,
   requestId: string,
   dateUtc: string,
 ): Promise<string> {
