@@ -35,7 +35,14 @@ export type AppRedis = Pick<Redis, keyof typeof REDIS_COMMANDS>;
 /** No `reset`, and no way to pick another namespace. */
 export type AppIndex = Pick<ReturnType<Index['namespace']>, 'upsert' | 'query' | 'fetch' | 'range' | 'delete'>;
 
-const isPreview = () => process.env.VERCEL_ENV === 'preview';
+function isPreview(): boolean {
+  // A deployed function (Vercel runs them on Lambda) always has VERCEL_ENV, unless system
+  // environment variables are not exposed. Previews would then use production data.
+  if (!process.env.VERCEL_ENV && process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    console.warn('VERCEL_ENV is not set: using production Upstash data, also if this is a preview.');
+  }
+  return process.env.VERCEL_ENV === 'preview';
+}
 
 const previewKey = (key: unknown) => `${PREVIEW_REDIS_PREFIX}${String(key)}`;
 

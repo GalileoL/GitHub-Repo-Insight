@@ -170,6 +170,21 @@ describe('preview data isolation', () => {
     ]));
   });
 
+  it.each([
+    ['', 'api-function', 1],
+    ['', '', 0],
+    ['production', 'api-function', 0],
+  ])('warns about VERCEL_ENV="%s" in function "%s": %i', async (env, functionName, warnings) => {
+    vi.stubEnv('VERCEL_ENV', env);
+    vi.stubEnv('AWS_LAMBDA_FUNCTION_NAME', functionName);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { createRedis } = await import('../../lib/upstash.js');
+
+    createRedis();
+
+    expect(warn).toHaveBeenCalledTimes(warnings);
+  });
+
   it.each(['production', 'development', ''])('leaves names unchanged when VERCEL_ENV is "%s"', async (env) => {
     const { commands, vectorPaths } = await record(env);
 
