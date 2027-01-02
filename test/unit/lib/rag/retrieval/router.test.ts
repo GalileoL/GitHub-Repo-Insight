@@ -164,6 +164,13 @@ describe('classifyQuery', () => {
     expect(classifyQuery(question).category).toBe(category);
   });
 
+  it.each(['What are the latest issues?', '最近有哪些 issue？', 'What issues were fixed in the latest release?'])(
+    'searches issues when they are asked for alongside history: %s',
+    (question) => {
+      expect(classifyQuery(question).typeFilter).toContain('issue');
+    },
+  );
+
   it('ignores the repository name', () => {
     expect(classifyQuery('What is discord.js?', 'discordjs/discord.js').category).toBe('documentation');
     expect(classifyQuery('What is pdf.js used for?', 'mozilla/pdf.js').category).toBe('documentation');

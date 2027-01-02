@@ -57,4 +57,19 @@ describe('vectorSearch', () => {
     ]);
     expect(results.map((r) => r.chunk.id)).toEqual(['pr', 'code']);
   });
+
+  it('searches asked releases on their own, within the type filter and without duplicates', async () => {
+    const hit = (id: string, score: number) => ({ chunk: { id, content: '', metadata: {} }, score });
+    mocks.queryVectors.mockImplementation(async (_vector, _topK, filter: string) =>
+      filter.includes('commit') ? [hit('commit', 0.9), hit('release', 0.4)] : [hit('release', 0.4)]);
+
+    const results = await vectorSearch('latest releases and issues', 'owner/repo', 20, ['commit', 'release'], 'changes');
+
+    expect(mocks.embedText).toHaveBeenCalledTimes(1);
+    expect(mocks.queryVectors.mock.calls.map((call) => call[2])).toEqual([
+      "repo = 'owner/repo' AND type IN ('commit', 'release')",
+      "repo = 'owner/repo' AND type IN ('release')",
+    ]);
+    expect(results.map((r) => r.chunk.id)).toEqual(['commit', 'release']);
+  });
 });

@@ -296,7 +296,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       mergedChunkCount = merged.length;
       deduplicatedCount = totalInputChunks - mergedChunkCount;
       const scoredForRerank = toScoredChunks(merged);
-      chunks = rerank(scoredForRerank, question, 8);
+      chunks = rerank(scoredForRerank, question, 8, category);
     }
 
     // 5. Structured rewrite diagnostics

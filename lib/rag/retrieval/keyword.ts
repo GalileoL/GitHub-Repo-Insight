@@ -6,6 +6,7 @@ import {
   fetchAllRepoChunks,
 } from '../storage/index.js';
 import { createCodeMatcher } from './code-match.js';
+import { askedSources, byNewest } from './source-intent.js';
 
 /**
  * Perform keyword search using MiniSearch.
@@ -71,8 +72,22 @@ export async function keywordSearch(
     .slice(0, topK)
     .map(({ chunk }) => ({ chunk, score: 0 }));
 
+  // Likewise for releases and issues that are asked for. The newest are found by date,
+  // which no search score reflects.
+  const { types, latest } = askedSources(query, queryCategory);
+  const asked = types.flatMap((type) => {
+    const ofType = (list: ScoredChunk[]) => list.filter((sc) => sc.chunk.metadata.type === type);
+    const newest = latest
+      ? ofType(allChunks)
+        .sort((a, b) => byNewest(a.chunk.metadata, b.chunk.metadata))
+        .slice(0, topK)
+        .map(({ chunk }) => ({ chunk, score: 0 }))
+      : [];
+    return [...ofType(ranked).slice(0, topK), ...newest];
+  });
+
   const seen = new Set(top.map((sc) => sc.chunk.id));
-  for (const sc of [...codeHits, ...named]) {
+  for (const sc of [...codeHits, ...named, ...asked]) {
     if (seen.has(sc.chunk.id)) continue;
     seen.add(sc.chunk.id);
     top.push(sc);
