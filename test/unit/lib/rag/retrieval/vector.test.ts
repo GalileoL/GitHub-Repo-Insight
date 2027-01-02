@@ -42,4 +42,19 @@ describe('vectorSearch', () => {
       "repo = 'owner/repo' AND type IN ('code_summary')",
     );
   });
+
+  it('searches code summaries on their own so PRs cannot take every candidate', async () => {
+    const hit = (id: string, score: number) => ({ chunk: { id, content: '', metadata: {} }, score });
+    mocks.queryVectors.mockImplementation(async (_vector, _topK, filter: string) =>
+      filter.includes('code_summary') ? [hit('code', 0.5)] : [hit('pr', 0.9)]);
+
+    const results = await vectorSearch('q', 'owner/repo', 20, ['code_summary', 'pr'], 'code');
+
+    expect(mocks.embedText).toHaveBeenCalledTimes(1);
+    expect(mocks.queryVectors.mock.calls.map((call) => call[2])).toEqual([
+      "repo = 'owner/repo' AND type IN ('pr')",
+      "repo = 'owner/repo' AND type IN ('code_summary')",
+    ]);
+    expect(results.map((r) => r.chunk.id)).toEqual(['pr', 'code']);
+  });
 });

@@ -57,10 +57,11 @@ Keep it up to date when architecture, APIs, or conventions change.
   - `api/rag/status.ts`: indexed/chunk count
 - `api/rag/feedback.ts`: request-level feedback endpoint (share/retry/thumbs) — validates `requestId` ownership against the stored retrieval login before writing `feedback:*`
 - Retrieval:
-  - `lib/rag/retrieval/router.ts`: query classification (5 categories: documentation/community/changes/general/**code**); code queries get `typeFilter: ['code_summary']`
+  - `lib/rag/retrieval/router.ts`: query classification (5 categories: documentation/community/changes/general/**code**), whole-word matching with the repo name ignored. Precedence: explicit code lookup → named docs/release/PR/issue sources → named file, function or symbol → looser wording. Code queries get `typeFilter: ['code_summary', 'pr', 'commit', 'readme']`
+  - `lib/rag/retrieval/code-match.ts`: finds paths/symbols in a question and scores summaries by path, symbol and word match (repo name comes from `githubUrl`; `metadata.repo` is the index key)
   - `lib/rag/retrieval/hybrid.ts`: vector + keyword merge (RRF K=60, internally calls rerank); passes `queryCategory` to both keyword and vector paths so non-code queries exclude `code_summary` on both legs
-  - `lib/rag/retrieval/keyword.ts`: K1 isolation — non-code queries exclude `code_summary`; code queries include only `code_summary`
-  - `lib/rag/retrieval/rerank.ts`: heuristic reranker (recency +0.15, content length +0.10, title match +0.05/term)
+  - `lib/rag/retrieval/keyword.ts`: K1 isolation — non-code queries exclude `code_summary`; code queries also keep the best and the named summaries beyond the shared top-K. `vector.ts` queries summaries separately from the other types
+  - `lib/rag/retrieval/rerank.ts`: heuristic reranker (recency +0.15, content length +0.10, title match +0.05/term). Summaries skip these boosts and get up to 5 reserved slots at the front (path/symbol matches, then the nearest, then word-only matches; 2 nearest if none is named). Offline eval: `test/unit/lib/rag/retrieval/code-question-eval.test.ts`
   - `lib/rag/retrieval/rewrite.ts`: conditional query rewrite (analysis, confidence, decision, candidates)
   - `lib/rag/retrieval/merge.ts`: multi-pass result merge, dedup, diagnostic snapshots
 - Chunking:

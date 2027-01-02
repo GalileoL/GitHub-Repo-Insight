@@ -126,4 +126,17 @@ describe('keywordSearch K1/K2 isolation', () => {
     expect(fetchCodeSummaryChunksMock).not.toHaveBeenCalled();
     expect(results.map((item) => item.chunk.id)).toEqual(['issue-1']);
   });
+
+  it('keeps code summaries beyond the top K, including ones named only by metadata', async () => {
+    fetchCoreRepoChunksMock.mockResolvedValue([
+      makeChunk('pr-1', 'pr', 'compileETag compileETag', 'compileETag compileETag'),
+    ]);
+    const hidden = makeChunk('code-1', 'code_summary', 'Code: lib/utils.js', 'File: lib/utils.js');
+    hidden.chunk.metadata.symbolNames = ['compileETag'];
+    fetchCodeSummaryChunksMock.mockResolvedValue([hidden]);
+
+    const results = await keywordSearch('compileETag', 'owner/repo', 1, ['code_summary', 'pr'], 'code');
+
+    expect(results.map((item) => item.chunk.id)).toEqual(['pr-1', 'code-1']);
+  });
 });

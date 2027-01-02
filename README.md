@@ -33,7 +33,7 @@ Below are sample screenshots of the main dashboard and the Ask Repo AI view:
 - **On-Demand Indexing** — One-click ingestion of README, issues, PRs, releases, commits, and **source files** into a vector database; a failed re-index leaves the existing index in place
 - **Source Code Indexing** — Extracts exported symbols, signatures, imports, and JSDoc from TS/JS source files using the TypeScript Compiler API, and top-level symbols from Python, Go, Rust, Java and Kotlin; stores as searchable `code_summary` chunks. Works with any directory layout, up to 300 files per repo
 - **Code-Aware Q&A** — Code-related questions trigger on-demand GitHub source fetches (up to 3 files, with symbol-window extraction) for precise implementation answers
-- **Hybrid Retrieval** — Combines vector similarity + keyword search with query routing and reranking; code queries are physically isolated from prose chunks
+- **Hybrid Retrieval** — Combines vector similarity + keyword search with query routing and reranking; code questions search source summaries separately and reserve places for matching files, which other questions never load
 - **Conditional Query Rewrite** — Automatically analyzes query risk and retrieval confidence to trigger synonym expansion, query decomposition, or LLM-based reformulation for improved retrieval on vague/complex questions
 - **Shareable Answers** — Save a generated answer and its citations to a short-lived share link
 - **Cited Answers** — AI answers include clickable source citations linking back to GitHub

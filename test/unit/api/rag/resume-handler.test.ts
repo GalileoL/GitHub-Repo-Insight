@@ -263,7 +263,7 @@ describe('api/rag/resume handler integration', () => {
     await handler(req as never, res as never);
 
     expect(res.statusCode).toBe(200);
-    expect(mocks.classifyQuery).toHaveBeenCalledWith('Where is retryHandler defined?');
+    expect(mocks.classifyQuery).toHaveBeenCalledWith('Where is retryHandler defined?', 'owner/repo');
     expect(mocks.hybridSearch).toHaveBeenCalledWith(
       'Where is retryHandler defined?',
       'owner/repo',

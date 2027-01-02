@@ -5,6 +5,7 @@ import {
   fetchCodeSummaryChunks,
   fetchAllRepoChunks,
 } from '../storage/index.js';
+import { createCodeMatcher } from './code-match.js';
 
 /**
  * Perform keyword search using MiniSearch.
@@ -53,10 +54,30 @@ export async function keywordSearch(
   const chunkMap = new Map(allChunks.map((sc) => [sc.chunk.id, sc.chunk]));
   const maxScore = results[0]?.score ?? 1;
 
-  return results.slice(0, topK).map((r) => ({
+  const ranked = results.map((r) => ({
     chunk: chunkMap.get(String(r.id))!,
     score: r.score / maxScore, // normalize to 0–1
   }));
+  const top = ranked.slice(0, topK);
+
+  // Keep the best code summaries too, including ones the question names only through
+  // their metadata, however many other chunks outscore them.
+  const codeHits = ranked.filter((sc) => sc.chunk.metadata.type === 'code_summary').slice(0, topK);
+  const matcher = createCodeMatcher(query);
+  const named = allChunks
+    .map(({ chunk }) => ({ chunk, match: chunk.metadata.type === 'code_summary' ? matcher(chunk).score : 0 }))
+    .filter(({ match }) => match > 0)
+    .sort((a, b) => b.match - a.match)
+    .slice(0, topK)
+    .map(({ chunk }) => ({ chunk, score: 0 }));
+
+  const seen = new Set(top.map((sc) => sc.chunk.id));
+  for (const sc of [...codeHits, ...named]) {
+    if (seen.has(sc.chunk.id)) continue;
+    seen.add(sc.chunk.id);
+    top.push(sc);
+  }
+  return top;
 }
 
 async function loadChunksForCategory(

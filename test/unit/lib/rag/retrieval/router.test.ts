@@ -68,4 +68,59 @@ describe('classifyQuery', () => {
       typeFilter: undefined,
     });
   });
+
+  it.each([
+    'Show me the code of createApplication in lib/express.js',
+    'How does res.send decide the Content-Type and ETag?',
+    'What does compileETag do?',
+    'What is `listen` for?',
+    'Explain lib/router/index.js',
+    'What happens when app.use() is called?',
+    'Show me the code for the view lookup',
+    'Is there a bug in compileETag?',
+    'How is the new ImageOptimizerCache keyed?',
+    'Show me the code in App.js',
+    'What does App.js do?',
+    'Show me the code in express.js',
+    'Where is the setup code?',
+    'Where is the release script?',
+    'Where is the commit hook?',
+  ])('treats a named file, function or code request as a code question: %s', (question) => {
+    expect(classifyQuery(question).category).toBe('code');
+  });
+
+  it.each([
+    ['Does express support HTTP/2?', 'general'],
+    ['How do I install vercel/next.js?', 'documentation'],
+    ['How do I install Next.js with TypeScript?', 'documentation'],
+    ['Which PRs changed lib/response.js?', 'changes'],
+    ['Are there open issues about res.send?', 'community'],
+    ['What do the release notes say about compileETag?', 'changes'],
+    ['Does the README document app.use()?', 'documentation'],
+    ['Is there news about the project?', 'documentation'],
+    ['What is the renewal policy?', 'documentation'],
+    ['Why was the exchange rate provided?', 'general'],
+    ['What changed in lib/response.js recently?', 'changes'],
+    ['Does it run on linux/mac/windows?', 'general'],
+    ['Does it work on iPhone?', 'general'],
+    ['Does it work in Node.js?', 'general'],
+    ['Where are the release notes?', 'changes'],
+    ['What components changed in the latest release?', 'changes'],
+    ['Where are issues tracked?', 'community'],
+    ['What method do contributors use to submit PRs?', 'community'],
+    ['How are issues triaged and implemented?', 'community'],
+    ['How does authentication work?', 'documentation'],
+    ['Does it support PyTorch or gRPC?', 'general'],
+    ['Is Alpine.js supported on macOS/Linux/Windows?', 'general'],
+    ['How does release() free the lock in lib/pool.js?', 'code'],
+  ])('matches whole words only: %s', (question, category) => {
+    expect(classifyQuery(question).category).toBe(category);
+  });
+
+  it('ignores the repository name', () => {
+    expect(classifyQuery('What is discord.js?', 'discordjs/discord.js').category).toBe('documentation');
+    expect(classifyQuery('What is pdf.js used for?', 'mozilla/pdf.js').category).toBe('documentation');
+    expect(classifyQuery('Summarize vercel/next.js', 'vercel/next.js').category).toBe('general');
+    expect(classifyQuery('Summarize socketio/socket.io', 'socketio/socket.io').category).toBe('general');
+  });
 });

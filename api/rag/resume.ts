@@ -152,7 +152,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       // 1. Classify the query to determine type filter
-      const classified = classifyQuery(question);
+      const classified = classifyQuery(question, repo);
       const { typeFilter } = classified;
       category = classified.category;
 

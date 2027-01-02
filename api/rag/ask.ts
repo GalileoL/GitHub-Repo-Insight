@@ -255,7 +255,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // 1. Classify the query to determine type filter
-    const { typeFilter, category } = classifyQuery(question);
+    const { typeFilter, category } = classifyQuery(question, repo);
 
     // 2. First-pass retrieval
     const t0 = Date.now();
@@ -304,7 +304,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ? buildDiagnosticSnapshots(firstPass, chunks, 8)
         : {
             before: {
-              topScore: firstPass[0]?.score ?? 0,
+              topScore: Math.max(0, ...firstPass.map((c) => c.score)),
               avgScore:
                 firstPass.length > 0
                   ? firstPass.reduce((sum, c) => sum + (c.score ?? 0), 0) / firstPass.length
