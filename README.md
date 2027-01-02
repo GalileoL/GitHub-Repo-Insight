@@ -265,6 +265,8 @@ This project is designed for **Vercel**:
    For ops reporting / alerting, also set `CRON_SECRET` and optionally `OPS_WEBHOOK_URL`, `RESEND_API_KEY`, `OPS_EMAIL_TO`, `OPS_EMAIL_FROM`, `EVAL_INDEX_TTL_HOURS`, `ALERT_SUPPRESS_SECONDS`
 4. Deploy — the `api/` directory is automatically detected as Serverless Functions
 
+Preview deployments keep their data apart from production even with the same Upstash credentials: vectors go to the `preview` namespace and Redis keys get a `preview:` prefix (`lib/upstash.ts`, based on `VERCEL_ENV`). Repositories have to be indexed again on a preview. This needs Vercel's system environment variables to be exposed to functions, and only covers deployments built with this code: remove or rebuild older preview deployments.
+
 ### Ask Repo Architecture
 
 ```
