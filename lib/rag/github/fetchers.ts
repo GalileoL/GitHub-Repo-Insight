@@ -940,8 +940,63 @@ export async function fetchRepoSourceFiles(
   return { files: prioritizeFetchedSourceFiles(files, rankingData), headSha, failedPaths };
 }
 
+/** Releases kept per repository, and the stable ones guaranteed among them when they exist. */
+const RELEASES_KEPT = 20;
+const STABLE_RELEASES_KEPT = 3;
+
+/**
+ * A repository that publishes canaries often has no stable release among its newest 20, so
+ * "the latest version" could only name a preview. Bring in the newest stable ones, in
+ * place of the oldest pre-releases. Costs no request for a repository with no pre-releases,
+ * one with enough stable releases already, and two otherwise. The count of releases cannot
+ * tell whether there are more, since drafts have been dropped from it.
+ */
+async function includeStableReleases(repo: string, releases: RawRelease[], token?: string): Promise<RawRelease[]> {
+  const stableCount = releases.filter((release) => !release.prerelease).length;
+  if (stableCount === releases.length) return releases;
+
+  // Errors propagate: indexing without them would delete the stable chunks already stored.
+  const [latest, page] = await Promise.all([
+    // The release GitHub marks as latest. Even several stable releases may all be backports.
+    ghFetch<RawRelease>(`/repos/${repo}/releases/latest`, token).catch((err: unknown) => {
+      if (err instanceof Error && err.message.startsWith('GitHub API error 404')) return null;
+      throw err;
+    }),
+    stableCount < STABLE_RELEASES_KEPT
+      ? ghFetch<(Omit<RawRelease, 'published_at'> & { published_at: string | null })[]>(
+        `/repos/${repo}/releases?per_page=100`,
+        token,
+      )
+      : Promise.resolve([]),
+  ]);
+  const newestByDate = page
+    .filter((release): release is RawRelease => release.published_at !== null && !release.prerelease)
+    .filter((release) => release.tag_name !== latest?.tag_name)
+    .sort((a, b) => b.published_at.localeCompare(a.published_at));
+  const stable = [...(latest ? [latest] : []), ...newestByDate].slice(0, STABLE_RELEASES_KEPT);
+
+  const known = new Set(releases.map((release) => release.tag_name));
+  const added = stable.filter((release) => !known.has(release.tag_name));
+  let excess = releases.length + added.length - RELEASES_KEPT;
+  const kept = [...releases];
+  for (let i = kept.length - 1; i >= 0 && excess > 0; i--) {
+    if (!kept[i].prerelease) continue;
+    kept.splice(i, 1);
+    excess--;
+  }
+  return [...kept, ...added];
+}
+
 /** Fetch all data sources for a repository */
 export async function fetchRepoData(
+  repo: string,
+  token?: string,
+): Promise<RawRepoData> {
+  const data = await fetchNewestRepoData(repo, token);
+  return { ...data, releases: await includeStableReleases(repo, data.releases, token) };
+}
+
+async function fetchNewestRepoData(
   repo: string,
   token?: string,
 ): Promise<RawRepoData> {

@@ -3,7 +3,8 @@ import type { Chunk, RawRelease } from '../types.js';
 /** Convert each release into a chunk */
 export function chunkReleases(repo: string, releases: RawRelease[]): Chunk[] {
   return releases.map((release) => {
-    const name = release.name ?? release.tag_name;
+    // GitHub allows an empty name.
+    const name = release.name || release.tag_name;
     const body = release.body ? release.body.slice(0, 3000) : '';
 
     return {
