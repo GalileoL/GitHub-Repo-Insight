@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   buildContextText: vi.fn(),
   codeFetchStage: vi.fn(),
   updateCodeFetchAlerts: vi.fn(),
+  addUnindexedFiles: vi.fn(async ({ chunks }: { chunks: unknown[] }) => ({ chunks, coverageNote: '' })),
   ServerMetricsRecorder: class MockServerMetricsRecorder {
     requestId = 'req_resume_123';
     setChunkCount = vi.fn();
@@ -66,6 +67,10 @@ vi.mock('../../../../lib/rag/storage/index.js', () => ({
 
 vi.mock('../../../../lib/rag/retrieval/router.js', () => ({
   classifyQuery: mocks.classifyQuery,
+}));
+
+vi.mock('../../../../lib/rag/retrieval/repo-files.js', () => ({
+  addUnindexedFiles: mocks.addUnindexedFiles,
 }));
 
 vi.mock('../../../../lib/rag/retrieval/hybrid.js', () => ({

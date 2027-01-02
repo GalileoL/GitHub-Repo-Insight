@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { classifyQuery } from '../../lib/rag/retrieval/router.js';
+import { addUnindexedFiles } from '../../lib/rag/retrieval/repo-files.js';
 import { hybridSearch } from '../../lib/rag/retrieval/hybrid.js';
 import {
   generateAnswer,
@@ -362,7 +363,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       counts: diagnostics.counts,
     }));
 
-    // 6. Code fetch stage — only for code queries with code_summary hits
+    // 6. Code questions may be about files the index does not hold
+    let coverageNote = '';
+    if (category === 'code') {
+      ({ chunks, coverageNote } = await addUnindexedFiles({ question, chunks, repo, indexKey, token }));
+    }
+
+    // 7. Code fetch stage — only for code queries with code_summary hits
     let codeContextPrefix = '';
     let codeFetchResult: CodeFetchResult | null = null;
     if (category === 'code') {
@@ -393,7 +400,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // Merge code context with analytics context
-    const fullContextPrefix = codeContextPrefix + (analyticsContext || '');
+    const fullContextPrefix = coverageNote + codeContextPrefix + (analyticsContext || '');
 
     const wantStream = req.body?.stream === true;
 

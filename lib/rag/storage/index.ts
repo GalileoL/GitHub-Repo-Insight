@@ -115,6 +115,18 @@ export async function queryVectors(
   });
 }
 
+/** Read stored chunks by ID; IDs that are not stored are left out. */
+export async function fetchChunksByIds(ids: string[]): Promise<ScoredChunk[]> {
+  if (ids.length === 0) return [];
+  const vectors = await getIndex().fetch(ids, { includeMetadata: true });
+
+  return vectors.flatMap((v) => {
+    if (!v) return [];
+    const { content = '', ...metadata } = (v.metadata ?? {}) as unknown as ChunkMetadata & { content?: string };
+    return [{ chunk: { id: String(v.id), content, metadata: metadata as ChunkMetadata }, score: 0 }];
+  });
+}
+
 /** Prefixes for each chunk type as built in lib/rag/chunking/* */
 const CORE_CHUNK_PREFIXES = ['readme', 'issue', 'pr', 'release', 'commits'] as const;
 const CODE_CHUNK_PREFIX = 'code' as const;

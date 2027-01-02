@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { classifyQuery } from '../../lib/rag/retrieval/router.js';
+import { addUnindexedFiles } from '../../lib/rag/retrieval/repo-files.js';
 import { hybridSearch } from '../../lib/rag/retrieval/hybrid.js';
 import {
   generateAnswerStream,
@@ -167,10 +168,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       if (category === 'code') {
+        const resolved = await addUnindexedFiles({ question, chunks, repo, indexKey, token });
+        chunks = resolved.chunks;
+        contextPrefix = resolved.coverageNote || undefined;
         try {
           codeFetchResult = await codeFetchStage(chunks, repo, token);
           if (codeFetchResult.codeContext) {
-            contextPrefix = codeFetchResult.codeContext;
+            contextPrefix = resolved.coverageNote + codeFetchResult.codeContext;
           }
           await updateCodeFetchAlerts(repo, codeFetchResult);
         } catch {

@@ -103,6 +103,43 @@ function parseQuestion(query: string, repo: string | undefined) {
 }
 
 /**
+ * How well a file path fits a description such as "the image optimizer": words of the
+ * question found in the path, weighted toward a file named for exactly those words.
+ * A single shared word counts only when it is all the question asks about.
+ */
+export function createPathScorer(query: string, repo: string) {
+  const question = parseQuestion(query, repo);
+  // `imageOptimizer` names the same words as "image optimizer".
+  const { symbols, members } = question.targets;
+  const words = [...new Set([
+    ...question.words,
+    ...tokens([...symbols, ...members.map((m) => m.split('.').pop()!)].join(' '))
+      .filter((w) => w.length >= 3),
+  ])];
+  const asked = new Set(words);
+
+  const score = (path: string) => {
+    const parts = path.replace(/\.\w+$/, '').split('/');
+    const name = tokens(parts.pop()!);
+    const all = new Set([...parts.flatMap(tokens), ...name]);
+    const matched = words.filter((w) => all.has(w)).length;
+    const inName = name.filter((w) => asked.has(w)).length;
+    const onlyWord = words.length === 1 && name.length === 1 && inName === 1;
+    if (matched < 2 && !onlyWord) return 0;
+    return matched * 100 + inName * 10 + (inName / name.length) * 5;
+  };
+
+  /** Identifiers a file so named probably declares, to place the code window. */
+  const symbolGuesses = (path: string) => {
+    const name = path.split('/').pop()!.replace(/\.\w+$/, '').split(/[^A-Za-z0-9]+/).filter(Boolean);
+    const pascal = name.map((part) => part[0].toUpperCase() + part.slice(1)).join('');
+    return pascal ? [pascal[0].toLowerCase() + pascal.slice(1), pascal] : [];
+  };
+
+  return { score, symbolGuesses };
+}
+
+/**
  * Score code summaries against one question: exact file path, then symbol, then words
  * shared with the path and symbol names. 0 means no match by name; `exact` is false when
  * only words are shared.
